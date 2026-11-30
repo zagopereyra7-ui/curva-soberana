@@ -126,3 +126,13 @@ que el usuario agregue según el tipo de bono: dólar MEP u oficial al vencimien
 de default con fecha y recupero o quita) da lo que se cobra en total y su TIR, en dólares MEP o en pesos. Con default, se cobra
 todo hasta la fecha del default y después el recupero (dólares) o los pagos con quita (pesos). El total ponderado usa los pagos
 ponderados por probabilidad; también se muestra el umbral que separa ganar de perder (recupero mínimo o MEP máximo).
+
+### Probabilidad de default implícita y reestructuración con condiciones (30/11/2026)
+- default_implicito.py: para cada bono en dólares se despeja la intensidad de default constante λ que iguala el valor esperado
+  de sus pagos (si paga: cupón y amortización; si no: 40% del capital vivo), descontado a la curva de Treasuries, con el precio
+  cable de hoy. Se muestra la probabilidad por año (1 − e^−λ), hasta el próximo cambio de gobierno y hasta el vencimiento (y con
+  recupero 25%). Es neutral al riesgo (techo de la probabilidad real). Con los precios del 30/11/2026: AO27 ~8% por año; resto
+  de la curva 18–27% por año; ley argentina ~5 pp más acumulado que ley Nueva York al mismo plazo.
+- Simulador: el default en bonos en dólares puede ser un canje por un bono nuevo (quita de capital, cupón semestral, años de
+  gracia, plazo con amortización en cuotas iguales) que se tiene hasta su vencimiento; su valor al rendimiento de salida es el
+  "valor de recupero" que se usa en la probabilidad implícita y se compara con el umbral de equilibrio.

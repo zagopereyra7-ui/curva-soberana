@@ -25,6 +25,7 @@ import rem as R
 import rendimientos as RN
 import variables as V
 import simulador as SIM
+import default_implicito as DI
 import riesgo_pais as RP
 
 BASE = Path(__file__).parent
@@ -34,7 +35,7 @@ SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelect
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
 
 SECCIONES = [("riesgo", "Riesgo país", "Riesgo país"), ("dolares", "Curva USD", "Curva en dólares"), ("salto", D.CG_CORTO.capitalize(), "Riesgo político"),
-             ("dolar", "Dólar", "Devaluación breakeven"), ("inflacion", "Inflación", "Inflación breakeven"),
+             ("default", "Default", "Probabilidad de default"), ("dolar", "Dólar", "Devaluación breakeven"), ("inflacion", "Inflación", "Inflación breakeven"),
              ("inflacion-vs", "Comparador", "Rendimientos vs. inflación"), ("simulador", "Simulador", "Simulador de escenarios"), ("historia", "Histórico", "Cómo se fueron moviendo"),
              ("ia", "IA", "Qué hizo la IA")]
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
@@ -246,6 +247,11 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
         print("variables:", e)
     historia = V.seccion()
     try:
+        prob_default = DI.seccion(DI.calcular(d, ((rp or {}).get("spread") or {}).get("ust"), D.CAMBIO_GOBIERNO), D.CAMBIO_GOBIERNO)
+    except Exception as e:  # noqa: BLE001
+        print("default implícito:", e)
+        prob_default = ""
+    try:
         simulador = SIM.seccion(SIM.exportar(d, rp["serie"][-1][1] if rp else None, k, ((rp or {}).get("spread") or {}).get("ust")))
     except Exception as e:  # noqa: BLE001  (sin simulador la página sale igual)
         print("simulador:", e)
@@ -261,7 +267,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     if k.get("forward"):
         tiles.append(("salto", f"Forward post {D.CG_CORTO} (Bonares)", k["forward"], "riesgo de continuidad"))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
-    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + salto + dolar_mercado + inflacion + comparacion + simulador + historia + ia_html)
+    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + salto + prob_default + dolar_mercado + inflacion + comparacion + simulador + historia + ia_html)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
