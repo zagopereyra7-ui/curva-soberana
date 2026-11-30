@@ -281,14 +281,13 @@ def seccion_dolar(d: dict, rem: dict | None, g_dev: str = "", t_dl: str = "") ->
         f'<td class="n">{plata(p["rem"])}</td><td class="n">{plata(p["techo"])}</td>'
         f'<td>{"" if p["confiable"] else "Dollar linked con pocas operaciones: indicativo"}</td></tr>' for p in pts)
     return f"""<h2>Dólar que espera el mercado</h2>
-<p>Comparando lo que rinde una LECAP/BONCAP (pesos) con lo que rinde un bono <i>dollar linked</i> (pesos que siguen al dólar oficial) al mismo
-plazo, sale el dólar oficial (A3500) que el mercado tiene "en el precio". Si un bono en pesos rinde 30% y uno atado al dólar rinde 2%, la
-diferencia es la suba del dólar que hace que dé lo mismo tener cualquiera de los dos. Hoy el A3500 está en <b>{plata(dd["hoy"])}</b>.</p>
+<p class="lead">Devaluación breakeven: A3500 implícito = A3500 spot × ((1 + TIR LECAP/BONCAP) ÷ (1 + TIR dollar linked))<sup>t</sup>, con la tasa fija
+interpolada al vencimiento de cada DL. A3500 spot: <b>{plata(dd["hoy"])}</b>. Comparado con la mediana del REM y el techo de la banda.</p>
 <div class="kpis">{kpis}</div>
 {lectura}
 <div><span class="ley"><span class="lin"></span>LECAP/BONCAP (tasa fija)</span><span class="ley"><span class="lin c3"></span>dollar linked (rinde sobre el dólar oficial)</span></div>
 {g_dev}
-<p class="mut">La distancia entre las dos curvas es, a grandes rasgos, la devaluación anual que el mercado tiene en el precio. Pasada a pesos, da este dólar:</p>
+<p class="mut">Spread entre curvas ≈ devaluación anual implícita. En niveles de A3500:</p>
 <div><span class="ley"><span class="lin"></span>dólar implícito del mercado</span><span class="ley"><span class="lin rem"></span>REM (economistas, BCRA)</span><span class="ley"><span class="lin techo"></span>techo de la banda</span></div>
 {svg_dolar(dd)}
 <p class="mut">Círculo vacío = tramo indicativo: los dollar linked de ese plazo operan poco. El techo de la banda es el publicado por el BCRA
@@ -359,12 +358,12 @@ def seccion_ia(ia: dict, res: dict | None) -> str:
         for u in ia["ultimas"])
     hoy = f' · el párrafo de hoy, US$ {res["costo_usd"]:.3f}' if res and res.get("costo_usd") else ""
     return f"""<h2>Qué hizo la IA</h2>
-<p>La IA hace el trabajo de lectura que hoy un analista hace a mano, y escribe el resumen del día. <b>No calcula ningún número de
-esta página</b>: las tasas, la inflación implícita y los rangos salen de fórmulas fijas (ver "Cómo se calcula").</p>
+<p class="lead">La IA hace la lectura que hoy un analista hace a mano: condiciones de emisión y resultados de licitación. <b>No calcula ningún número
+de esta página</b>: todo sale de fórmulas fijas, y cada dato leído se controla contra el texto oficial.</p>
 <div class="tabla"><table><tr><th>Tarea</th><th>Qué lee</th><th>Qué devuelve</th><th class="n">Hasta hoy</th></tr>
 <tr><td><b>Condiciones de cada bono</b></td><td>Resoluciones de emisión del Boletín Oficial</td><td>Vencimiento, tipo de ajuste, cupones, amortización y rezago del CER, en una tabla fija</td><td class="n">{ia["resoluciones"]} resoluciones · {ia["titulos"]} títulos</td></tr>
 <tr><td><b>Tasa de cada LECAP/BONCAP</b></td><td>Comunicados de resultado de licitación de Economía</td><td>TEM, precio de corte y TIREA de cada título</td><td class="n">{ia["licitaciones"]} comunicados</td></tr>
-<tr><td><b>Párrafo "Qué pasó hoy"</b></td><td>Los números del día que arma el programa</td><td>3 a 5 oraciones, solo con esos números</td><td class="n">1 por rueda</td></tr>
+<tr><td><b>Párrafo "Qué pasó hoy"</b></td><td>Los números del día que arma el programa</td><td>3 a 5 oraciones, solo con esos números</td><td class="n">{"1 por rueda" if res else "pausado"}</td></tr>
 </table></div>
 <h3>Cómo se controla</h3>
 <ol>
@@ -501,12 +500,12 @@ ol li{{margin:4px 0}}
 
 {bloque_parrafo(res)}
 <h2>Inflación que espera el mercado</h2>
-<p>Comparando lo que rinde un bono a tasa fija con lo que rinde un bono que ajusta por inflación (CER) al mismo plazo, sale la inflación
-que el mercado tiene "en el precio". Llega hasta <b>{hasta}</b>: más allá no hay LECAP/BONCAP para comparar.</p>
+<p class="lead">Inflación breakeven: tasa fija (LECAP/BONCAP interpolada) contra TIR real CER al mismo vencimiento, neta del CER ya publicado
+(rezago de 10 días hábiles). Bloques entre vencimientos CER encadenados por mes. Horizonte: hasta <b>{hasta}</b> (último vencimiento a tasa fija).</p>
 <div class="kpis">{kpi("Próximos 3 meses")}{kpi("Próximos 6 meses")}</div>
 <div><span class="ley"><span class="lin"></span>LECAP/BONCAP (tasa fija, nominal)</span><span class="ley"><span class="lin c2"></span>CER (tasa real, sobre inflación)</span></div>
 {g_inf}
-<p class="mut">La distancia entre las dos curvas es, a grandes rasgos, la inflación anual que el mercado tiene en el precio. Círculo vacío = bono fuera de la curva (poca liquidez, muy lejos de sus vecinos o a menos de 30 días de vencer).</p>
+<p class="mut">Spread entre curvas ≈ inflación anual implícita. Círculo vacío = bono fuera de la curva (poca liquidez, muy lejos de sus vecinos o a menos de 30 días de vencer).</p>
 <details class="detalle"><summary>Ver el detalle: períodos, LECAP/BONCAP y CER</summary>
 <h3>Inflación por período</h3>
 <div class="tabla"><table><tr><th>Período</th><th class="n">Mercado acumulada</th><th class="n">Mercado por mes</th><th class="n">REM acumulada</th><th class="n">REM por mes</th></tr>{t_per}</table></div>

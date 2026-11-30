@@ -73,3 +73,21 @@ sobreajustan (Svensson tiene 6 parámetros).
   interpolación de la curva acumulada), TAMAR implícita, dólar implícito, publicación solo con precios de cierre.
   Antes de esta versión el método cambió varias veces el mismo día (pares → curva suave → por tramo → bloques);
   los números anteriores al 13/11/2026 no son comparables.
+
+## Agregado el 30/11/2026
+
+- **Riesgo país** (`riesgo_pais.py`): EMBI Argentina de JP Morgan (argentinadatos.com) desde 1999. Eventos curados en
+  `datos/eventos.json`; reacción = rueda previa contra 5 ruedas después. "Saltos sin evento": variación diaria ≥ 8% y
+  ≥ 60 pb sin evento a ±7 días. Spread propio: TIR de cada Global pasada a semestral menos el Treasury par interpolado a
+  su duration de Macaulay aproximada (MD × (1 + TIR/2)); promedio simple, se compara con el EMBI como control.
+  Mercados globales para superponer (Yahoo Finance): UST 10 años, soja, Brent, DXY, ETF EMB.
+- **Curva en dólares**: Nelson-Siegel conjunto para ley NY y ley argentina (misma pendiente y curvatura, nivel propio
+  por ley), λ por grilla entre 1 y 6 con nivel de largo plazo positivo. Con MD entre 1 y 5 años λ libre no está
+  identificado. La diferencia de niveles es la prima por legislación del modelo.
+- **Salto de dic-2027**: AO27 (cobra todo antes del 10/12/2027) contra AO28/AO29/AN29 (mismo emisor, ley y estructura
+  bullet). Forward del tramo = ((1+y2)^D2 / (1+y1)^D1)^(1/(D2−D1)) − 1 con D ≈ MD × (1 + TIR).
+- **Comparador**: retorno total con dividendos en pesos de Yahoo (especie .BA) reinvertidos en la fecha de corte;
+  caución = pases entre terceros a 1 día (BCRA, var. 150) capitalizada diaria; LECAP/BONCAP con precios propios
+  (no hay historia pública), aparece cuando el historial cubre la ventana.
+- **Nota del día**: tres líneas armadas por reglas con los datos del cierre (sin IA).
+- **Futuros de dólar**: no se incluyen; no hay una fuente pública gratuita de precios de Matba-Rofex/A3.

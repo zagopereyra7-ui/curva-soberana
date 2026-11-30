@@ -14,7 +14,7 @@ Correr: python pagina.py  -> docs/index.html (o docs/preliminar.html con la rued
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import actualizar as A
@@ -23,6 +23,7 @@ import nelson_siegel as N
 import pesos as P
 import rem as R
 import rendimientos as RN
+import riesgo_pais as RP
 
 BASE = Path(__file__).parent
 
@@ -30,8 +31,10 @@ BASE = Path(__file__).parent
 SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button[data-g]').forEach(b=>b.onclick=()=>"
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
 
-SECCIONES = [("dolares", "Bonos en dólares", "Curva"), ("dolar", "Dólar esperado", "Dólar"), ("inflacion", "Inflación esperada", "Inflación"),
-             ("inflacion-vs", "¿Quién le ganó a la inflación?", "Comparador"), ("ia", "Qué hizo la IA", "IA")]
+SECCIONES = [("riesgo", "Riesgo país", "Riesgo país"), ("dolares", "Curva USD", "Curva en dólares"), ("salto", "Dic-2027", "Riesgo político"),
+             ("dolar", "Dólar", "Devaluación breakeven"), ("inflacion", "Inflación", "Inflación breakeven"),
+             ("inflacion-vs", "Comparador", "Rendimientos vs. inflación"), ("ia", "IA", "Qué hizo la IA")]
+AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
 :root{--bg:#f5f4f0;--card:#fff;--fg:#17171a;--mut:#6b6a72;--line:#e6e3dc;--hover:#f3f1ec;--gana:#2f8a4e;--pierde:#c8321e;--acento:#1f5fa8;--sombra:0 1px 2px rgba(20,20,30,.05),0 4px 16px rgba(20,20,30,.05)}
@@ -55,9 +58,14 @@ main{max-width:1080px;margin:0 auto;padding:0 16px 64px}
 .intro{font-size:16.5px;color:var(--mut);max-width:760px;margin:0 0 16px}
 .meta{display:flex;flex-wrap:wrap;gap:8px}.meta span{font-size:12.5px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
 .meta .vivo::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gana);margin-right:6px;vertical-align:1px}
-.mapa{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:24px 0 8px}
+.mapa{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:24px 0 8px}
 .mapa a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--fg);box-shadow:var(--sombra);transition:transform .15s,border-color .15s}
 .mapa a:hover{transform:translateY(-2px);border-color:var(--acento)}
+.mapa .tile b{display:block;font-size:26px;font-weight:650;letter-spacing:-.01em;margin:2px 0}.mapa .tile b em{font-style:normal;font-size:13px;font-weight:400;color:var(--mut)}
+.tile span{font-size:12.5px;color:var(--mut)}
+.meta a{color:var(--acento);text-decoration:none;font-weight:600}
+.nota-dia{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acento);border-radius:14px;padding:6px 20px 10px;margin:16px 0 0;box-shadow:var(--sombra)}
+.nota-dia .eti{margin-top:10px}.nota-dia ul{margin:6px 0;padding-left:18px}.nota-dia li{margin:5px 0}
 .mapa small{display:block;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--acento);font-weight:600}.mapa b{font-size:15px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px 28px 24px;margin:20px 0;box-shadow:var(--sombra);scroll-margin-top:70px}
 @media (max-width:600px){.card{padding:4px 16px 18px;border-radius:14px}}
@@ -110,6 +118,78 @@ def en_tarjetas(cuerpo: str) -> str:
     return out
 
 
+def _num(txt: str) -> float | None:
+    m = re.search(r"-?[\d.]+(?:,\d+)?", txt or "")
+    return float(m.group(0).replace(".", "").replace(",", ".")) if m else None
+
+
+def quien_acierta() -> str:
+    """Error publicado de la inflación implícita contra lo que pasó (backtest.py): mercado, REM y Top 10."""
+    import json
+    f = BASE / "datos" / "backtest" / "resumen.json"
+    if not f.exists():
+        return ""
+    todo = json.loads(f.read_text(encoding="utf-8"))
+    t = todo["total"]
+    filas = "".join(f'<tr><td>{n}</td><td class="n">{t[k]["error_abs"]:.2f} pp</td><td class="n">{t[k]["sesgo"] + 0:+.2f} pp</td></tr>'.replace(".", ",")
+                    for k, n in (("mercado", "Mercado (breakeven)"), ("rem", "REM mediana"), ("top10", "REM Top 10")))
+    veredicto = ("Muestra chica: todavía no alcanza para declarar ganador." if t["ediciones"] < 6 or t.get("ventanas_distintas", 1) < 3
+                 else ("El mercado le erró menos que el REM." if t["mercado"]["error_abs"] < t["rem"]["error_abs"] else "El REM le erró menos que el mercado."))
+    return (f'<h3>¿Quién acierta? Error contra la inflación que se publicó</h3><div class="tabla"><table><tr><th>Fuente</th><th class="n">Error absoluto medio</th>'
+            f'<th class="n">Sesgo</th></tr>{filas}</table></div><p class="mut">pp de inflación mensual promedio de cada ventana CER, {t["casos"]} casos, '
+            f'{t["ediciones"]} ediciones del REM, {t.get("ventanas_distintas", 1)} ventana(s) distinta(s), desde {date.fromisoformat(todo["desde"]):%d/%m/%Y}. Sesgo negativo = esperaba menos inflación de la que hubo. '
+            f'<b>{veredicto}</b> El breakeven incluye prima por riesgo de inflación y liquidez, así que no es un pronóstico puro.</p>')
+
+
+def nota_del_dia(d: dict, rp: dict | None, k: dict) -> str:
+    """Tres líneas armadas por reglas con los números del día (sin IA): qué se movió, el contexto y qué mirar."""
+    import csv
+    lineas = []
+    if rp:
+        s = rp["serie"]
+        dpb = s[-1][1] - s[-2][1]
+        lineas.append(f'Riesgo país <b>{s[-1][1]:,.0f} pb</b> ({dpb:+,.0f} pb en la rueda, {s[-1][1] - s[-6][1]:+,.0f} en la semana).'.replace(",", "."))
+    pr = d.get("precios", {})
+    gd = [x["pct_change"] for t, x in pr.items() if t.startswith("GD") and t.endswith("D") and x.get("pct_change") is not None]
+    al = [x["pct_change"] for t, x in pr.items() if (t.startswith("AL") or t.startswith("AE")) and t.endswith("D") and x.get("pct_change") is not None]
+    if gd and al:
+        lineas[-1:] = [(lineas[-1] + " " if lineas else "") + f'Globales {sum(gd) / len(gd):+.1f}% y Bonares {sum(al) / len(al):+.1f}% en precio (promedio simple).'.replace(".", ",", 2)]
+    # tasa fija: TIR promedio de las LECAP/BONCAP comunes con el último cierre guardado
+    try:
+        hoy_fija = {f["ticker"]: f["tir"] for f in d["filas"] if f["curva"] == "pesos_fija" and f.get("tir") is not None and not f["revisar"]}
+        prev: dict[str, dict[str, float]] = {}
+        with open(BASE / "datos" / "historial.csv", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r["curva"] == "pesos_fija" and r["fecha_precio"] < d["cierre"] and r["tir"]:
+                    prev.setdefault(r["fecha_precio"], {})[r["ticker"]] = float(r["tir"])
+        if prev and hoy_fija:
+            ult = prev[max(prev)]
+            comunes = [t for t in hoy_fija if t in ult]
+            if comunes:
+                dt = sum(hoy_fija[t] - ult[t] for t in comunes) / len(comunes) * 100
+                prom = f'{sum(hoy_fija.values()) / len(hoy_fija):.1f}%'.replace(".", ",")
+                lineas.append(f'Tasa fija: TIR promedio {prom} ({dt:+.0f} pb contra el cierre del {date.fromisoformat(max(prev)):%d/%m}). '
+                              f'Breakeven a 3 meses: inflación {k.get("inf", "–")} mensual (REM {k.get("inf_rem", "–")}) '
+                              f'y A3500 {k.get("dolar", "–")} ({k.get("dolar_rem", "")}).')
+    except Exception as e:  # noqa: BLE001
+        print("nota del día:", e)
+    mirar = []
+    if k.get("forward"):
+        mirar.append(f'forward del tramo posterior a dic-2027 en {k["forward"]}')
+    pronto = sorted((f["dias"], f["ticker"]) for f in d["filas"] if f["curva"] in ("pesos_fija", "cer", "dolar_linked") and 0 <= f.get("dias", -1) <= 10)
+    if pronto:
+        mirar.append("vencen en 10 días: " + ", ".join(t for _, t in pronto))
+    if rp and rp["saltos"] and rp["saltos"][-1]["fecha"] >= (date.fromisoformat(rp["serie"][-1][0]) - timedelta(days=10)).isoformat():
+        sx = rp["saltos"][-1]
+        mirar.append(f'el salto de riesgo país del {date.fromisoformat(sx["fecha"]):%d/%m} ({sx["dpb"]:+.0f} pb) no tiene evento cargado')
+    if mirar:
+        lineas.append("Para mirar: " + "; ".join(mirar) + ".")
+    if not lineas:
+        return ""
+    return ('<div class="nota-dia"><div class="eti">Nota del día · armada por reglas con los datos del cierre</div><ul>' +
+            "".join(f"<li>{x}</li>" for x in lineas) + "</ul></div>")
+
+
 def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     est_d, _, sec_d = partes(D.armar(d, preliminar))
     est_p, cabeza_p, sec_p = partes(P.armar(d, ns, rem, preliminar, ia, res))
@@ -124,13 +204,52 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     dolar_mercado = dolar_mercado.replace("<h2>Dólar que espera", '<h2 id="dolar">Dólar que espera', 1)
     inflacion = inflacion.replace("<h2>Inflación que espera", '<h2 id="inflacion">Inflación que espera', 1)
     comparacion = RN.seccion()
-    cuerpo = en_tarjetas(parrafo + curva_usd + dolar_mercado + inflacion + comparacion + ia_html)
+    try:
+        rp = RP.calcular(d)
+    except Exception as e:  # noqa: BLE001
+        print("riesgo país:", e)
+        rp = None
+    riesgo = RP.seccion(datos=rp) if rp else ""
+    # El salto de 2027 viene dentro de la página de dólares: va a su propia tarjeta, después de la curva.
+    salto = ""
+    m = re.search(r'<h2 id="salto">.*?(?=<details class="detalle"><summary>Ver el detalle bono por bono)', curva_usd, re.S)
+    if m:
+        salto, curva_usd = m.group(0), curva_usd.replace(m.group(0), "")
+    inflacion += quien_acierta()
+    # Números de la portada, tomados de las secciones ya armadas (mismos cálculos, sin recalcular).
+    k = {}
+    md = re.search(r'<div class="big">(.*?)</div><div>(.*?) de suba', dolar_mercado, re.S)
+    if md:
+        k["dolar"], k["dolar_suba"] = re.sub(r"<.*?>", "", md.group(1)).strip(), md.group(2).strip()
+        mr = re.search(r"REM (\$[\d.,]+)", dolar_mercado)
+        k["dolar_rem"] = f"REM {mr.group(1)}" if mr else ""
+    mi = re.search(r'<div class="big">(.*?) <small>por mes', inflacion, re.S)
+    if mi:
+        k["inf"] = mi.group(1).strip()
+        mr = re.search(r"REM ([\d,]+%) por mes", inflacion)
+        k["inf_rem"] = mr.group(1) if mr else "–"
+    mf = re.search(r"\(forward\) es\s*<b>(.*?)</b>", salto)
+    if mf:
+        k["forward"] = mf.group(1)
+    nota = nota_del_dia(d, rp, k)
+    tiles = []
+    if rp:
+        sr = rp["serie"]
+        tiles.append(("riesgo", "Riesgo país (EMBI)", f'{sr[-1][1]:,.0f} pb'.replace(",", "."), f'{sr[-1][1] - sr[-2][1]:+,.0f} pb en la rueda'.replace(",", ".")))
+    if k.get("dolar"):
+        tiles.append(("dolar", "A3500 implícito, ~3 meses", k["dolar"], f'{k["dolar_suba"]} · {k.get("dolar_rem", "")}'))
+    if k.get("inf"):
+        tiles.append(("inflacion", "Inflación breakeven, 3 meses", f'{k["inf"]} <em>mensual</em>', f'REM {k["inf_rem"]}'))
+    if k.get("forward"):
+        tiles.append(("salto", "Forward post dic-2027 (Bonares)", k["forward"], "riesgo de continuidad"))
+    portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
+    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + salto + dolar_mercado + inflacion + comparacion + ia_html)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
     aviso = '<div class="aviso">Vista preliminar con precios de una rueda abierta: no es la versión publicada.</div>' if preliminar else ""
     nav = "".join(f'<a href="#{i}">{n}</a>' for i, n, _ in SECCIONES if i in hay)
-    mapa = "".join(f'<a href="#{i}"><small>{e}</small><b>{n}</b></a>' for i, n, e in SECCIONES if i in hay)
+    mapa = portada
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor de bonos argentinos</title>
 <meta name="description" content="Curva soberana, dólar e inflación que espera el mercado, y quién le ganó a la inflación. Se actualiza solo cada día hábil.">
@@ -139,20 +258,22 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
 <style>{est_p}
 {est_d}
 {RN.ESTILOS}
+{RP.ESTILOS}
 {ESTILO_UX}
 </style></head><body>{aviso}
 <header class="top"><div class="top-in"><a class="marca" href="#">Monitor de bonos <span>AR</span></a><nav class="nav">{nav}</nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main>
 <div class="hero">
-<h1>Qué dicen hoy los bonos argentinos sobre el dólar, la inflación y el riesgo</h1>
-<p class="intro">Todos los días toma los precios de los bonos del Tesoro y del BCRA y calcula cuánto rinden, qué dólar y qué inflación espera el mercado, y cómo se comparan con el REM.
-La IA lee las resoluciones del Boletín Oficial y los resultados de las licitaciones para cargar las condiciones de cada bono. Todos los números salen de fórmulas fijas que se controlan contra los textos oficiales.</p>
-<div class="meta"><span class="vivo">Cierre del {cierre}</span><span>Precios: data912</span><span>CER y dólar oficial: BCRA</span><span>{rem_txt}</span><span>Se actualiza solo cada día hábil, 19:30</span></div>
+<h1>Monitor de deuda soberana argentina</h1>
+<p class="intro">Curvas en dólares y en pesos, breakevens de inflación y devaluación contra el REM, riesgo país con su historia de eventos y el premio
+por riesgo político de 2027. Se recalcula solo cada rueda. La IA carga las condiciones de emisión desde el Boletín Oficial; cada dato se controla contra el texto.</p>
+<div class="meta"><span class="vivo">Cierre del {cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
 <div class="mapa">{mapa}</div>
+{nota}
 </div>
 {cuerpo}
-<footer class="pie"><span>Generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="tecnico.html">Página técnica (todos los cálculos)</a>
+<footer class="pie"><span>Hecho por <a href="{AUTOR[1]}">{AUTOR[0]}</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="tecnico.html">Página técnica (todos los cálculos)</a>
 <a href="https://github.com/zagopereyra7-ui/curva-soberana">Código en GitHub</a><a href="https://github.com/zagopereyra7-ui/curva-soberana/blob/main/METODOLOGIA.md">Metodología</a></footer>
 </main>{SCRIPT}{SCRIPT_UX}</body></html>"""
 

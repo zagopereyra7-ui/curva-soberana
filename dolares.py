@@ -113,8 +113,57 @@ def ajuste(puntos: list[tuple[float, float]]):
             "rmse": float(np.sqrt(np.mean((np.polyval(coef, np.log(x)) - y) ** 2)))}
 
 
+def _ns_base(x, lam):
+    x = np.asarray(x, dtype=float) / lam
+    f1 = (1 - np.exp(-x)) / x
+    return f1, f1 - np.exp(-x)
+
+
+def ajuste_ns(grupos: dict[str, list[tuple[float, float]]]) -> dict[str, dict]:
+    """Nelson-Siegel conjunto para las dos leyes: la MISMA forma (pendiente y curvatura) y un nivel distinto por ley.
+    TIR = b0_ley + b1·f1(MD/λ) + b2·f2(MD/λ). Con 5-6 bonos por ley, un NS separado (4 parámetros) pasaría casi por
+    todos los puntos y no serviría para ver caros y baratos; juntando las leyes son 11 bonos para 4 parámetros + λ.
+    λ se elige por grilla (mínimo error cuadrático). La diferencia de nivel entre leyes es la prima por legislación del modelo."""
+    nombres = [g for g, pts in grupos.items() if len(pts) >= 2]
+    if not nombres:
+        return {}
+    xs, ys, filas = [], [], []  # noqa
+    for i, g in enumerate(nombres):
+        for x, y in grupos[g]:
+            if x > 0:
+                xs.append(x); ys.append(y); filas.append(i)
+    xs, ys = np.array(xs), np.array(ys)
+    mejor = None
+    # Con MD entre 1 y 5 años λ casi no está identificado: λ libre da niveles de largo plazo negativos o de 10x.
+    # Restricción económica: λ entre 1 y 6 años y nivel de largo plazo (b0) positivo en todas las leyes.
+    for lam in np.arange(1.0, 6.01, 0.1):
+        f1, f2 = _ns_base(xs, lam)
+        M = np.column_stack([np.eye(len(nombres))[filas], f1, f2])
+        coef, *_ = np.linalg.lstsq(M, ys, rcond=None)
+        sse = float(np.sum((M @ coef - ys) ** 2))
+        if min(coef[:len(nombres)]) <= 0:
+            continue
+        if mejor is None or sse < mejor[0]:
+            mejor = (sse, lam, coef)
+    if mejor is None:
+        return {}
+    _, lam, coef = mejor
+    out = {}
+    for i, g in enumerate(nombres):
+        pts = [p for p in grupos[g] if p[0] > 0]
+        a = {"ns": (float(coef[i]), float(coef[-2]), float(coef[-1]), float(lam)),
+             "desde": min(p[0] for p in pts), "hasta": max(p[0] for p in pts)}
+        a["rmse"] = float(np.sqrt(np.mean([(en_curva(a, x) - y) ** 2 for x, y in pts])))
+        out[g] = a
+    return out
+
+
 def en_curva(a: dict, md: float) -> float:
     """TIR de la curva ajustada a esa duration."""
+    if "ns" in a:
+        b0, b1, b2, lam = a["ns"]
+        f1, f2 = _ns_base([md], lam)
+        return float(b0 + b1 * f1[0] + b2 * f2[0])
     return float(np.polyval(a["coef"], np.log(md)))
 
 
@@ -169,6 +218,90 @@ def svg(series: list[dict], eje_x: str = "duration modificada (años)") -> str:
     return "".join(g)
 
 
+HISTORIAL = BASE / "datos" / "dolares_historial.csv"
+
+
+def guardar_historial(cierre: str, filas: list[dict]) -> None:
+    """Una fila por bono y día de cierre (reemplaza la del mismo día). Es la base de las variaciones de TIR."""
+    import csv
+    viejas = []
+    if HISTORIAL.exists():
+        with open(HISTORIAL, encoding="utf-8") as fh:
+            viejas = [r for r in csv.DictReader(fh) if r["fecha"] != cierre]
+    nuevas = [{"fecha": cierre, "ticker": f["ticker"], "grupo": f["grupo"], "precio": f"{f['precio']:.4f}",
+               "tir": f"{f['tir']:.4f}", "md": f"{f['md']:.4f}"} for f in filas]
+    with open(HISTORIAL, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=["fecha", "ticker", "grupo", "precio", "tir", "md"])
+        w.writeheader()
+        w.writerows(viejas + nuevas)
+
+
+def movimientos(filas: list[dict]) -> str:
+    """Variación de precio (data912, especie D) a 1 rueda, 1 semana y 1 mes, y de TIR con el historial propio."""
+    import csv
+    import json as _json
+    import urllib.request
+    tir_vieja: dict[str, dict[str, float]] = {}
+    if HISTORIAL.exists():
+        with open(HISTORIAL, encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                tir_vieja.setdefault(r["ticker"], {})[r["fecha"]] = float(r["tir"])
+    out = []
+    for f in sorted([f for f in filas if not f.get("solo_tabla")], key=lambda f: (f["grupo"], f["md"])):
+        try:
+            h = _json.load(urllib.request.urlopen(urllib.request.Request(f"https://data912.com/historical/bonds/{f['ticker'] if f['ticker'].endswith('D') else f['ticker'] + 'D'}",
+                                                                          headers={"User-Agent": "Mozilla/5.0"}), timeout=30))
+            c = [x["c"] for x in h if x.get("c")] if isinstance(h, list) else []
+        except Exception:  # noqa: BLE001
+            c = []
+        var = lambda n: (c[-1] / c[-1 - n] - 1) * 100 if len(c) > n else None
+        tv = tir_vieja.get(f["ticker"], {})
+        fechas = sorted(k for k in tv if k < max(tv, default=""))
+        dtir = (f["tir"] - tv[fechas[-1]]) * 100 if fechas else None
+        out.append((f, var(1), var(5), var(21), dtir))
+    if not out:
+        return ""
+    cel = lambda v, suf="%": '<td class="n">–</td>' if v is None else f'<td class="n {"pos" if v > 0 else "neg" if v < 0 else ""}">{v:+.1f}{suf}</td>'.replace(".", ",")
+    celp = lambda v: '<td class="n">–</td>' if v is None else f'<td class="n">{v:+.0f} pb</td>'
+    filas_html = "".join(f'<tr><td><b>{f["ticker"]}</b></td><td class="n">{pct(f["tir"])}</td>{celp(dt)}{cel(a)}{cel(b)}{cel(m)}</tr>' for f, a, b, m, dt in out)
+    return ('<details class="detalle"><summary>Movimientos: 1 rueda, 1 semana, 1 mes</summary><div class="tabla"><table><tr><th>Bono</th><th class="n">TIR</th>'
+            '<th class="n">Δ TIR (rueda)</th><th class="n">Precio 1 rueda</th><th class="n">1 semana</th><th class="n">1 mes</th></tr>'
+            f'{filas_html}</table></div><p class="mut">Precio en dólares MEP (especie D, data912). Δ TIR contra el último cierre guardado en el historial propio (desde el 30/11/2026).</p></details>')
+
+
+def seccion_salto(filas: list[dict]) -> str:
+    """El salto de diciembre de 2027: bonos que cobran todo con el gobierno actual contra los que dependen del siguiente.
+    Tasa forward entre dos bonos (aprox. con duration de Macaulay ≈ MD × (1 + TIR)): ((1+y2)^D2 / (1+y1)^D1)^(1/(D2−D1)) − 1."""
+    liq = [f for f in filas if not f.get("solo_tabla") and not (f["revisar"] and not f["grupo"].startswith("AO"))]
+    # Mismo emisor (Tesoro), misma ley y bullet: AO27 contra AO28/AO29/AN29. BOPREAL (BCRA) y Bonares que amortizan
+    # (AL29/AL30) mezclan otros riesgos y con duration tan parecida el forward se dispara: quedan como referencia.
+    antes = sorted([f for f in liq if f["antes_elecciones"] and f["grupo"].startswith("AO")], key=lambda f: f["md"])
+    despues = sorted([f for f in liq if not f["antes_elecciones"] and f["grupo"].startswith("AO")], key=lambda f: f["md"])
+    ref = [f for f in liq if f["grupo"].startswith("BOPREAL")]
+    if not antes or not despues:
+        return ""
+    dur = lambda f: f["md"] * (1 + f["tir"] / 100)
+    filas_html, fwds = "", []
+    for a in antes:
+        for b in despues:
+            if dur(b) - dur(a) < 0.15:
+                continue
+            fw = (((1 + b["tir"] / 100) ** dur(b) / (1 + a["tir"] / 100) ** dur(a)) ** (1 / (dur(b) - dur(a))) - 1) * 100
+            fwds.append(fw)
+            filas_html += (f'<tr><td>{a["ticker"]} → {b["ticker"]}</td><td class="n">{pct(a["tir"])}</td><td class="n">{pct(b["tir"])}</td>'
+                           f'<td class="n">{(b["tir"] - a["tir"]) * 100:+.0f} pb</td><td class="n"><b>{pct(fw)}</b></td></tr>')
+    pa = sum(f["tir"] for f in antes) / len(antes)
+    pd = sum(f["tir"] for f in despues) / len(despues)
+    fw_med = sorted(fwds)[len(fwds) // 2] if fwds else None
+    return f"""<h2 id="salto">Riesgo político: el salto de diciembre de 2027</h2>
+<p class="lead">Los bonos que cobran todo antes del cambio de gobierno (10/12/2027) (AO27) rinden <b>{pct(pa)}</b>; los Bonares que
+vencen después (AO28/AO29/AN29), <b>{pct(pd)}</b> en promedio. La tasa implícita para el tramo posterior a 2027 (forward) es
+<b>{pct(fw_med)}</b> (mediana de los pares): eso es lo que el mercado cobra por el riesgo de continuidad, no por la duration.</p>
+<div class="tabla"><table><tr><th>Par (antes → después)</th><th class="n">TIR antes</th><th class="n">TIR después</th><th class="n">Diferencia</th><th class="n">Forward del tramo</th></tr>{filas_html}</table></div>
+<p class="mut">Solo Bonares bullet del Tesoro (mismo emisor y ley). Referencia BCRA: {", ".join(f'{f["ticker"]} {pct(f["tir"])}' for f in ref) or "–"}. Duration de Macaulay aproximada = MD × (1 + TIR).
+El forward supone reinversión a la TIR de cada bono; con amortizaciones parciales es una aproximación. Seguir su evolución: si baja, el mercado le asigna menos riesgo al cambio de gobierno.</p>"""
+
+
 def armar(d: dict, preliminar: bool) -> str:
     filas = [f for f in d["filas"] if f["curva"] == "dolares" and f.get("tir") is not None and f.get("md")]
     try:
@@ -181,10 +314,14 @@ def armar(d: dict, preliminar: bool) -> str:
         if f["grupo"].startswith("AO") and (f.get("motivo") or "").startswith("Lejos"):
             f["revisar"], f["motivo"] = False, None
     series = []
+    ns = ajuste_ns({g: [(f["md"], f["tir"]) for f in filas if f["grupo"] == g and not f["revisar"]] for g, _, _, aj in GRUPOS if aj})
     for grupo, nombre, clase, ajusta in GRUPOS:
         bonos = sorted([f for f in filas if f["grupo"] == grupo], key=lambda f: f["md"])
-        a = ajuste([(f["md"], f["tir"]) for f in bonos if not f["revisar"]]) if ajusta else None
-        series.append({"grupo": grupo, "nombre": nombre, "clase": clase, "bonos": bonos, "ajuste": a})
+        series.append({"grupo": grupo, "nombre": nombre, "clase": clase, "bonos": bonos, "ajuste": ns.get(grupo)})
+    if not preliminar:
+        guardar_historial(d["cierre"], filas)
+    movs = movimientos(filas)
+    salto = seccion_salto(filas)
     tir = {f["ticker"]: f for f in filas}
 
     def fila(f, s):
@@ -211,6 +348,9 @@ def armar(d: dict, preliminar: bool) -> str:
             dif = (tir[ar]["tir"] - tir[ny]["tir"]) * 100
             pares += f'<tr><td>{ny} / {ar}</td><td class="n">{pct(tir[ny]["tir"])}</td><td class="n">{pct(tir[ar]["tir"])}</td><td class="n">{dif:+.0f} pb</td></tr>'
 
+    prima_ns = (f'{(ns["AL/AE (ley arg.)"]["ns"][0] - ns["GD (ley NY)"]["ns"][0]) * 100:+.0f} pb'
+                if "AL/AE (ley arg.)" in ns and "GD (ley NY)" in ns else "–")
+    lam_txt = next((f'{a["ns"][3]:.1f}'.replace(".", ",") for a in ns.values()), "–")
     leyenda = "".join(f'<span class="ley"><span class="dot {s["clase"]}"></span>{s["nombre"]}</span>' for s in series if s["bonos"])
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     aviso = '<div class="aviso">Vista preliminar con precios de una rueda abierta: no es la versión publicada.</div>' if preliminar else ""
@@ -241,6 +381,7 @@ td.n,th.n{{text-align:right;white-space:nowrap}} tr.gris td{{color:var(--mut)}}
 .detalle[open] summary::before{{content:"▾ "}} .detalle summary:hover{{border-color:var(--mut)}}
 .toggle{{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:10px 0 0}} .toggle button{{font:inherit;font-size:13px;padding:6px 12px;border:0;background:var(--card);color:var(--fg);cursor:pointer}} .toggle button.on{{background:var(--fg);color:var(--bg)}}
 .nota{{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:10px 14px;margin:12px 0}}
+td.pos{{color:var(--gana,#2f8a4e)}} td.neg{{color:var(--pierde,#c8321e)}}
 </style></head><body>{aviso}<main>
 <h1>Curva de bonos soberanos en dólares</h1>
 <div class="mut">Precios de cierre del {cierre} (data912; precio cable implícito: especie en dólar MEP × AL30C/AL30D, como Bloomberg) · generado {datetime.now():%d/%m/%Y %H:%M}</div>
@@ -248,15 +389,17 @@ td.n,th.n{{text-align:right;white-space:nowrap}} tr.gris td{{color:var(--mut)}}
 <h2>Rendimiento contra duration</h2>
 <div>{leyenda}<span class="ley"><span class="anillo"></span>cobra todo antes del cambio de gobierno (dic-2027)</span></div>
 {svg(series)}
-<p class="mut"><b>Duration modificada</b>: cuánto cae el precio (en %) si la TIR sube 1 punto; mide riesgo. <b>TIR</b>: efectiva anual, con precio en dólares cable (el de Bloomberg; Bloomberg la muestra con capitalización semestral, que da medio punto menos).</p>
-<p class="mut">Cada curva es la línea de tendencia de los bonos líquidos de esa ley (logarítmica, como la de Excel: se mueve fuerte en los plazos cortos y se aplana en los largos, sin doblarse).
-No pasa exacto por cada bono: la distancia a la curva muestra qué bono rinde más (arriba, "barato") o menos (abajo, "caro") que sus vecinos. Círculo vacío = bono fuera del ajuste por poca liquidez.</p>
+<p class="mut">TIR efectiva anual a precio cable (D × AL30C/AL30D); Bloomberg la publica semestral (~50 pb menos). Eje x: duration modificada.
+Curvas: Nelson-Siegel conjunto (misma forma, nivel propio por ley; λ = {lam_txt}), solo bonos líquidos. Residuo = TIR − curva: positivo = barato contra sus vecinos.
+Círculo vacío = fuera del ajuste por liquidez; anillo = cobra todo antes del 10/12/2027.</p>
+{movs}
 
 <h2>Ley Nueva York contra ley argentina</h2>
-<p>El mismo flujo de fondos rinde distinto según la ley: el AL paga más porque en un default se reestructura más fácil, y el AL30 además
-se usa para operar dólar MEP. La diferencia de TIR entre pares es la prima por legislación.</p>
+<p class="mut">Mismo flujo, distinta ley: la prima del Bonar paga la menor protección en una reestructuración (sin cláusulas de jurisdicción
+extranjera). El AL30 tiene además demanda por su uso para operar MEP/CCL, que le baja la TIR. Prima del modelo (diferencia de nivel NS): {prima_ns}.</p>
 <div class="tabla"><table><tr><th>Par</th><th class="n">TIR ley NY</th><th class="n">TIR ley arg.</th><th class="n">Prima ley arg.</th></tr>{pares}</table></div>
 
+{salto}
 <details class="detalle"><summary>Ver el detalle bono por bono</summary>
 <p class="mut">Precio, TIR, duration, distancia a su curva y liquidez de cada bono, agrupados por ley.</p>
 {tablas}

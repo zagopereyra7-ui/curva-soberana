@@ -1,0 +1,285 @@
+{
+ "nota": "Eventos para la línea de tiempo del riesgo país. Lista curada a mano: fecha del hecho (o del primer día hábil en que el mercado lo pudo operar), categoría y título corto. Categorías: arg_politica, arg_medidas, deuda, tasas, geopolitica, commodities, externo. Para agregar uno, sumar una fila; la página lo toma en la próxima corrida.",
+ "eventos": [
+  {
+   "fecha": "2001-12-23",
+   "cat": "deuda",
+   "titulo": "Argentina declara el default de la deuda pública"
+  },
+  {
+   "fecha": "2002-01-06",
+   "cat": "arg_medidas",
+   "titulo": "Ley de Emergencia Pública: fin de la convertibilidad"
+  },
+  {
+   "fecha": "2005-02-25",
+   "cat": "deuda",
+   "titulo": "Cierra el canje de deuda 2005 (76% de aceptación)"
+  },
+  {
+   "fecha": "2006-01-03",
+   "cat": "deuda",
+   "titulo": "Argentina cancela toda la deuda con el FMI"
+  },
+  {
+   "fecha": "2008-03-11",
+   "cat": "arg_medidas",
+   "titulo": "Resolución 125: retenciones móviles al agro"
+  },
+  {
+   "fecha": "2008-07-17",
+   "cat": "arg_politica",
+   "titulo": "El Senado rechaza la 125 (voto de Cobos)"
+  },
+  {
+   "fecha": "2008-09-15",
+   "cat": "externo",
+   "titulo": "Quiebra de Lehman Brothers"
+  },
+  {
+   "fecha": "2008-11-20",
+   "cat": "arg_medidas",
+   "titulo": "Ley de estatización de las AFJP"
+  },
+  {
+   "fecha": "2011-10-28",
+   "cat": "arg_medidas",
+   "titulo": "Empieza el cepo cambiario"
+  },
+  {
+   "fecha": "2012-05-03",
+   "cat": "arg_medidas",
+   "titulo": "Ley de expropiación del 51% de YPF"
+  },
+  {
+   "fecha": "2013-05-22",
+   "cat": "tasas",
+   "titulo": "Taper tantrum: la Fed anticipa menos compras de bonos"
+  },
+  {
+   "fecha": "2014-01-23",
+   "cat": "arg_medidas",
+   "titulo": "Devaluación de enero de 2014"
+  },
+  {
+   "fecha": "2014-07-30",
+   "cat": "deuda",
+   "titulo": "Default selectivo por el fallo de los holdouts"
+  },
+  {
+   "fecha": "2015-11-22",
+   "cat": "arg_politica",
+   "titulo": "Ballotage: gana Macri"
+  },
+  {
+   "fecha": "2015-12-16",
+   "cat": "tasas",
+   "titulo": "La Fed sube la tasa por primera vez desde 2006"
+  },
+  {
+   "fecha": "2015-12-17",
+   "cat": "arg_medidas",
+   "titulo": "Fin del cepo cambiario"
+  },
+  {
+   "fecha": "2016-04-19",
+   "cat": "deuda",
+   "titulo": "Vuelta a los mercados: emisión de US$ 16.500 M"
+  },
+  {
+   "fecha": "2016-06-23",
+   "cat": "externo",
+   "titulo": "Brexit: el Reino Unido vota salir de la UE"
+  },
+  {
+   "fecha": "2016-11-08",
+   "cat": "externo",
+   "titulo": "Trump gana la elección en EE.UU."
+  },
+  {
+   "fecha": "2017-06-19",
+   "cat": "deuda",
+   "titulo": "Bono a 100 años"
+  },
+  {
+   "fecha": "2017-10-22",
+   "cat": "arg_politica",
+   "titulo": "Legislativas: gana Cambiemos"
+  },
+  {
+   "fecha": "2018-05-08",
+   "cat": "deuda",
+   "titulo": "Argentina pide asistencia al FMI"
+  },
+  {
+   "fecha": "2018-06-20",
+   "cat": "deuda",
+   "titulo": "El FMI aprueba el stand-by de US$ 50.000 M"
+  },
+  {
+   "fecha": "2018-08-30",
+   "cat": "arg_medidas",
+   "titulo": "El BCRA sube la tasa al 60%"
+  },
+  {
+   "fecha": "2018-10-28",
+   "cat": "externo",
+   "titulo": "Bolsonaro gana en Brasil"
+  },
+  {
+   "fecha": "2019-08-11",
+   "cat": "arg_politica",
+   "titulo": "PASO: Fernández saca 15 puntos a Macri"
+  },
+  {
+   "fecha": "2019-08-28",
+   "cat": "deuda",
+   "titulo": "Reperfilamiento de la deuda de corto plazo"
+  },
+  {
+   "fecha": "2019-09-01",
+   "cat": "arg_medidas",
+   "titulo": "Vuelve el cepo cambiario"
+  },
+  {
+   "fecha": "2019-10-27",
+   "cat": "arg_politica",
+   "titulo": "Elecciones: gana Alberto Fernández"
+  },
+  {
+   "fecha": "2020-03-11",
+   "cat": "externo",
+   "titulo": "La OMS declara la pandemia de COVID-19"
+  },
+  {
+   "fecha": "2020-03-15",
+   "cat": "tasas",
+   "titulo": "La Fed baja la tasa a cero"
+  },
+  {
+   "fecha": "2020-04-20",
+   "cat": "commodities",
+   "titulo": "El petróleo WTI cotiza negativo"
+  },
+  {
+   "fecha": "2020-08-31",
+   "cat": "deuda",
+   "titulo": "Canje de deuda 2020: 99% de aceptación (nacen GD/AL)"
+  },
+  {
+   "fecha": "2020-11-03",
+   "cat": "externo",
+   "titulo": "Biden gana la elección en EE.UU."
+  },
+  {
+   "fecha": "2021-11-14",
+   "cat": "arg_politica",
+   "titulo": "Legislativas: pierde el Frente de Todos"
+  },
+  {
+   "fecha": "2022-02-24",
+   "cat": "geopolitica",
+   "titulo": "Rusia invade Ucrania"
+  },
+  {
+   "fecha": "2022-03-08",
+   "cat": "commodities",
+   "titulo": "Récord de trigo y petróleo por la guerra"
+  },
+  {
+   "fecha": "2022-03-16",
+   "cat": "tasas",
+   "titulo": "La Fed empieza a subir tasas"
+  },
+  {
+   "fecha": "2022-03-17",
+   "cat": "deuda",
+   "titulo": "El Congreso aprueba el acuerdo con el FMI"
+  },
+  {
+   "fecha": "2022-07-02",
+   "cat": "arg_politica",
+   "titulo": "Renuncia el ministro Guzmán"
+  },
+  {
+   "fecha": "2022-10-30",
+   "cat": "externo",
+   "titulo": "Lula gana en Brasil"
+  },
+  {
+   "fecha": "2023-03-10",
+   "cat": "externo",
+   "titulo": "Quiebra de Silicon Valley Bank"
+  },
+  {
+   "fecha": "2023-08-13",
+   "cat": "arg_politica",
+   "titulo": "PASO: Milei sale primero"
+  },
+  {
+   "fecha": "2023-10-07",
+   "cat": "geopolitica",
+   "titulo": "Ataque de Hamás a Israel"
+  },
+  {
+   "fecha": "2023-11-19",
+   "cat": "arg_politica",
+   "titulo": "Ballotage: gana Milei"
+  },
+  {
+   "fecha": "2023-12-12",
+   "cat": "arg_medidas",
+   "titulo": "Devaluación y plan de ajuste de Caputo"
+  },
+  {
+   "fecha": "2024-06-27",
+   "cat": "arg_medidas",
+   "titulo": "Se sanciona la Ley Bases"
+  },
+  {
+   "fecha": "2024-09-18",
+   "cat": "tasas",
+   "titulo": "La Fed hace su primer recorte de tasas"
+  },
+  {
+   "fecha": "2024-11-05",
+   "cat": "externo",
+   "titulo": "Trump gana la elección en EE.UU."
+  },
+  {
+   "fecha": "2025-04-02",
+   "cat": "externo",
+   "titulo": "EE.UU. anuncia aranceles a todo el mundo"
+  },
+  {
+   "fecha": "2025-04-14",
+   "cat": "arg_medidas",
+   "titulo": "Nuevo acuerdo con el FMI: bandas y fin del cepo a personas"
+  },
+  {
+   "fecha": "2025-09-07",
+   "cat": "arg_politica",
+   "titulo": "Elección bonaerense: pierde el oficialismo"
+  },
+  {
+   "fecha": "2025-09-22",
+   "cat": "deuda",
+   "titulo": "El Tesoro de EE.UU. anuncia apoyo a Argentina"
+  },
+  {
+   "fecha": "2025-10-09",
+   "cat": "deuda",
+   "titulo": "El Tesoro de EE.UU. compra pesos y anuncia un swap de US$ 20.000 M"
+  },
+  {
+   "fecha": "2025-10-14",
+   "cat": "arg_politica",
+   "titulo": "Trump condiciona el apoyo al resultado electoral"
+  },
+  {
+   "fecha": "2025-10-26",
+   "cat": "arg_politica",
+   "titulo": "Legislativas: gana La Libertad Avanza"
+  }
+ ]
+}

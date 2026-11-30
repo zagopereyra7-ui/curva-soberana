@@ -90,6 +90,85 @@ def plazo_fijo(desde: date, hasta: date) -> float:
     return (acum - 1) * 100
 
 
+def caucion(desde: date, hasta: date) -> float:
+    """Colocación a 1 día renovada todos los días a la tasa de pases entre terceros (BCRA, variable 150), que es la
+    referencia de la caución bursátil. Interés simple diario sobre el capital acumulado (fines de semana a la tasa del viernes)."""
+    tna = I.serie_bcra(150, (desde - timedelta(days=10)).isoformat(), hasta.isoformat())
+    d, acum = desde, 1.0
+    while d < hasta:
+        acum *= 1 + I.valor_en(tna, d) / 100 / 365
+        d += timedelta(days=1)
+    return (acum - 1) * 100
+
+
+MESES_TICKER = dict(zip("EFMAYJLGSOND", range(1, 13)))
+
+
+def vto_ticker(t: str) -> date | None:
+    """S29E7 / T15E7 -> 29/01/2027 / 15/01/2027 (LECAP y BONCAP: día, letra del mes, último dígito del año)."""
+    import re
+    m = re.fullmatch(r"[ST](\d{2})([EFMAYJLGSOND])(\d)", t)
+    if not m:
+        return None
+    try:
+        return date(2020 + int(m.group(3)), MESES_TICKER[m.group(2)], int(m.group(1)))
+    except ValueError:
+        return None
+
+
+def tasa_fija(desde: date, hasta: date, _cache={}) -> tuple[float, str] | None:
+    """LECAP/BONCAP comprada al inicio y mantenida: la más corta que ya existía al inicio y sigue viva al final.
+    Capitalizan (no pagan cupón), así que la variación del precio es el rendimiento completo."""
+    if "lista" not in _cache:
+        tickers = set()
+        for ep in ("arg_notes", "arg_bonds"):
+            try:
+                tickers |= {x["symbol"] for x in _bajar(f"https://data912.com/live/{ep}")}
+            except Exception:  # noqa: BLE001
+                pass
+        _cache["lista"] = sorted((v, t) for t in tickers if (v := vto_ticker(t)))
+    for vto, t in _cache["lista"]:
+        if vto <= hasta + timedelta(days=20):
+            continue
+        if t not in _cache:
+            # data912 no guarda historia de LECAP/BONCAP: se usan los precios propios de datos/historial.csv
+            # (se guardan desde el 06/11/2026). Con eso, la LECAP aparece sola cuando el historial cubre el período.
+            if "propios" not in _cache:
+                import csv
+                prop: dict = {}
+                with open(Path(__file__).parent / "datos" / "historial.csv", encoding="utf-8") as fh:
+                    for r in csv.DictReader(fh):
+                        if r["curva"] == "pesos_fija" and r["precio"]:
+                            prop.setdefault(r["ticker"], {})[date.fromisoformat(r["fecha_precio"])] = float(r["precio"])
+                _cache["propios"] = prop
+            _cache[t] = _cache["propios"].get(t, {})
+        p0, p1 = en(_cache[t], desde), en(_cache[t], hasta)
+        if p0 and p1:
+            return (p1 / p0 - 1) * 100, f"{t} (vence {vto:%d/%m/%Y}), comprada el {desde:%d/%m/%Y} y mantenida"
+    return None
+
+
+def dividendos(ticker: str) -> list[tuple[date, float]]:
+    """Dividendos en pesos por acción o CEDEAR de Yahoo Finance ({ticker}.BA) como proporción del precio del día
+    anterior a la fecha de corte (los dos con la misma base de Yahoo, así un split no distorsiona la proporción)."""
+    try:
+        r = _bajar(f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}.BA?range=5y&interval=1d&events=div")["chart"]["result"][0]
+    except Exception:  # noqa: BLE001
+        return []
+    divs = (r.get("events") or {}).get("dividends") or {}
+    if not divs:
+        return []
+    from datetime import datetime, timezone
+    cierres = sorted((datetime.fromtimestamp(t, tz=timezone.utc).date(), c) for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c)
+    out = []
+    for v in divs.values():
+        corte = datetime.fromtimestamp(v["date"], tz=timezone.utc).date()
+        antes = [c for f, c in cierres if f < corte]
+        if antes and v.get("amount"):
+            out.append((corte, v["amount"] / antes[-1]))
+    return out
+
+
 def bono_cer(desde: date, hasta: date) -> tuple[float, str]:
     """TX28: precio final + pagos del período (en pesos, ajustados por CER) contra precio inicial."""
     t = next(x for x in json.loads(open(Path(__file__).parent / "datos" / "titulos_manuales.json", encoding="utf-8").read())["titulos"]
@@ -125,7 +204,7 @@ NOMBRES = {
     "PLTR": "Palantir", "COIN": "Coinbase", "GOGLD": "Barrick (GOGLD)", "V": "Visa", "PYPL": "PayPal", "SHOP": "Shopify",
 }
 GRUPOS = [
-    {"id": "base", "nombre": "Dólar, plazo fijo y bono CER"},
+    {"id": "base", "nombre": "Dólar, tasas en pesos y CER"},
     {"id": "accion", "nombre": "Acciones argentinas más operadas"},
     {"id": "cedear", "nombre": "CEDEAR más operados"},
 ]
@@ -173,6 +252,8 @@ def calcular() -> dict:
         {"id": "mep", "nombre": "Dólar MEP", "grupo": "base", "nota": "AL30 en pesos ÷ AL30 en dólares", "f": cociente(al30, al30d)},
         {"id": "ccl", "nombre": "Dólar cable (CCL)", "grupo": "base", "nota": "AL30 en pesos ÷ AL30 en dólares cable", "f": cociente(al30, al30c)},
         {"id": "pf", "nombre": "Plazo fijo 30 días", "grupo": "base", "nota": "tasa del BCRA a 30 días, renovando cada 30 días", "f": plazo_fijo},
+        {"id": "caucion", "nombre": "Caución a 1 día", "grupo": "base", "nota": "tasa de pases entre terceros a 1 día (BCRA), renovando todos los días", "f": caucion},
+        {"id": "lecap", "nombre": "LECAP/BONCAP", "grupo": "base", "nota": "tasa fija, la más corta que cubre todo el período; sin historia pública de precios: se usan los propios, guardados desde el 06/11/2026", "f": tasa_fija},
         {"id": "tx28", "nombre": "Bono CER (TX28)", "grupo": "base", "nota": "", "f": bono_cer},
     ]
     top = mas_operados()
@@ -182,15 +263,21 @@ def calcular() -> dict:
         except Exception:  # noqa: BLE001
             serie, aj = {}, []
 
-        def f(a, b, serie=serie, aj=aj):
+        divs = dividendos(t["ticker"])
+
+        def f(a, b, serie=serie, aj=aj, divs=divs):
             p0, p1 = en(serie, a), en(serie, b)
             if not (p0 and p1):
                 return None
             dentro = [x for d, x in aj if a < d <= b]
-            return (p1 / p0 - 1) * 100, "ajustado por " + ", ".join(dentro) if dentro else ""
+            cobrados = [x for d, x in divs if a < d <= b]
+            factor = math.prod(1 + x for x in cobrados)              # dividendos reinvertidos en la misma especie
+            extra = [f"{len(cobrados)} dividendo{'s' if len(cobrados) > 1 else ''} reinvertido{'s' if len(cobrados) > 1 else ''} (+{(factor - 1) * 100:.1f}%)".replace(".", ",")] if cobrados else []
+            extra += ["ajustado por " + ", ".join(dentro)] if dentro else []
+            return (p1 / p0 * factor - 1) * 100, "; ".join(extra)
 
         items.append({"id": t["ticker"], "nombre": NOMBRES.get(t["ticker"], t["ticker"]), "ticker": t["ticker"], "grupo": t["grupo"],
-                      "operaciones": t["operaciones"], "nota": "precio en pesos, sin dividendos" + (" (incluye la suba del dólar)" if t["grupo"] == "cedear" else ""), "f": f})
+                      "operaciones": t["operaciones"], "nota": "precio en pesos con dividendos reinvertidos" + (" (incluye la suba del dólar)" if t["grupo"] == "cedear" else ""), "f": f})
 
     for it in items:
         it["r"], it["extra"] = {}, {}
@@ -286,8 +373,8 @@ def seccion(datos: dict | None = None) -> str:
                      f'{celdas}<td class="n">{it.get("operaciones", "") and f"{it["operaciones"]:,}".replace(",", ".")}</td><td class="mut">{html.escape(it["nota"])}</td></tr>')
     cab = "".join(f'<th class="n">{v["nombre"]}</th>' for v in vs)
     return f"""<h2 id="inflacion-vs">¿Quién le ganó a la inflación?</h2>
-<p class="lead">Cuánto rindió en pesos cada inversión contra la inflación del mismo período. Elegí qué comparar: el dólar, el plazo fijo, un bono CER y las
-{TOP_N} acciones y CEDEAR con más operaciones del día (la lista se renueva sola cada día hábil).</p>
+<p class="lead">Retorno total en pesos contra el IPC del mismo período (ventanas cerradas en el último IPC publicado). Universo: dólar oficial/MEP/CCL,
+plazo fijo, caución, LECAP, TX28 y las {TOP_N} acciones y CEDEAR con más operaciones del día (se renueva cada rueda). Dividendos reinvertidos.</p>
 <div id="rn">
 <div class="rn-barra">
 <div class="toggle" role="group" aria-label="Período">{per}</div>
@@ -302,9 +389,9 @@ def seccion(datos: dict | None = None) -> str:
 <details class="detalle"><summary>Ver la tabla completa y cómo se calcula</summary>
 <div class="tabla"><table><tr><th>Inversión</th>{cab}<th class="n">Operaciones</th><th>De dónde sale</th></tr>{"".join(filas)}</table></div>
 <p class="mut">Las fechas terminan en el último mes con inflación publicada por el INDEC, para comparar exactamente lo mismo. "Contra la inflación" = (1 + rendimiento) ÷ (1 + inflación) − 1.
-Acciones y CEDEAR: variación del precio en pesos sin dividendos, ajustada por splits y cambios de ratio. Los CEDEAR están en pesos, así que incluyen lo que subió el dólar.
+Acciones y CEDEAR: precio en pesos ajustado por splits y cambios de ratio, con los dividendos en pesos (Yahoo Finance, especie .BA) reinvertidos en la fecha de corte. Caución: tasa de pases entre terceros a 1 día del BCRA, la referencia de la caución bursátil. Los CEDEAR están en pesos, así que incluyen lo que subió el dólar.
 Más operados: cantidad de operaciones del {fecha_top} en BYMA (data912); no se cuentan los bonos porque su precio solo no mide lo que rindieron (pagan cupones y amortizan).
-Una especie sin precio al inicio del período aparece gris y no se puede elegir.</p>
+Una especie sin precio al inicio del período aparece gris y no se puede elegir. LECAP/BONCAP: ninguna fuente pública guarda sus precios históricos, así que se usan los propios (desde el 06/11/2026); aparece cuando cubren el período.</p>
 </details>"""
 
 

@@ -4,152 +4,152 @@
   {
    "ticker": "YPFD",
    "grupo": "accion",
-   "operaciones": 14112
-  },
-  {
-   "ticker": "NVDA",
-   "grupo": "cedear",
-   "operaciones": 10689
-  },
-  {
-   "ticker": "GGAL",
-   "grupo": "accion",
-   "operaciones": 10549
+   "operaciones": 2327
   },
   {
    "ticker": "SPY",
    "grupo": "cedear",
-   "operaciones": 7919
+   "operaciones": 1572
   },
   {
-   "ticker": "BYMA",
-   "grupo": "accion",
-   "operaciones": 7535
+   "ticker": "NVDA",
+   "grupo": "cedear",
+   "operaciones": 1172
   },
   {
-   "ticker": "PAMP",
+   "ticker": "COME",
    "grupo": "accion",
-   "operaciones": 6598
+   "operaciones": 918
   },
   {
    "ticker": "GOOGL",
    "grupo": "cedear",
-   "operaciones": 5961
+   "operaciones": 571
   },
   {
-   "ticker": "TXAR",
+   "ticker": "PAMP",
    "grupo": "accion",
-   "operaciones": 4878
+   "operaciones": 485
   },
   {
-   "ticker": "CEPU",
-   "grupo": "accion",
-   "operaciones": 4846
-  },
-  {
-   "ticker": "IBIT",
+   "ticker": "AMZN",
    "grupo": "cedear",
-   "operaciones": 4798
-  },
-  {
-   "ticker": "TGSU2",
-   "grupo": "accion",
-   "operaciones": 4547
-  },
-  {
-   "ticker": "ALUA",
-   "grupo": "accion",
-   "operaciones": 4422
-  },
-  {
-   "ticker": "SUPV",
-   "grupo": "accion",
-   "operaciones": 4266
-  },
-  {
-   "ticker": "BMA",
-   "grupo": "accion",
-   "operaciones": 4209
-  },
-  {
-   "ticker": "EDN",
-   "grupo": "accion",
-   "operaciones": 4197
-  },
-  {
-   "ticker": "BBAR",
-   "grupo": "accion",
-   "operaciones": 4119
-  },
-  {
-   "ticker": "LOMA",
-   "grupo": "accion",
-   "operaciones": 3889
-  },
-  {
-   "ticker": "TRAN",
-   "grupo": "accion",
-   "operaciones": 3757
+   "operaciones": 430
   },
   {
    "ticker": "SNDK",
    "grupo": "cedear",
-   "operaciones": 3659
+   "operaciones": 429
   },
   {
-   "ticker": "ECOG",
-   "grupo": "accion",
-   "operaciones": 3602
-  },
-  {
-   "ticker": "VALO",
-   "grupo": "accion",
-   "operaciones": 3550
-  },
-  {
-   "ticker": "TGNO4",
-   "grupo": "accion",
-   "operaciones": 3333
-  },
-  {
-   "ticker": "METR",
-   "grupo": "accion",
-   "operaciones": 3319
-  },
-  {
-   "ticker": "CRES",
-   "grupo": "accion",
-   "operaciones": 3206
-  },
-  {
-   "ticker": "NU",
+   "ticker": "ANT",
    "grupo": "cedear",
-   "operaciones": 3024
+   "operaciones": 386
   },
   {
    "ticker": "QQQ",
    "grupo": "cedear",
-   "operaciones": 2679
+   "operaciones": 364
+  },
+  {
+   "ticker": "IBIT",
+   "grupo": "cedear",
+   "operaciones": 357
+  },
+  {
+   "ticker": "GGAL",
+   "grupo": "accion",
+   "operaciones": 335
+  },
+  {
+   "ticker": "BYMA",
+   "grupo": "accion",
+   "operaciones": 326
+  },
+  {
+   "ticker": "KO",
+   "grupo": "cedear",
+   "operaciones": 314
+  },
+  {
+   "ticker": "AAPL",
+   "grupo": "cedear",
+   "operaciones": 298
   },
   {
    "ticker": "MELI",
    "grupo": "cedear",
-   "operaciones": 2478
+   "operaciones": 286
   },
   {
-   "ticker": "MU",
+   "ticker": "GLD",
    "grupo": "cedear",
-   "operaciones": 2411
+   "operaciones": 275
   },
   {
    "ticker": "VIST",
    "grupo": "cedear",
-   "operaciones": 2386
+   "operaciones": 268
   },
   {
-   "ticker": "EWZ",
+   "ticker": "MU",
    "grupo": "cedear",
-   "operaciones": 2283
+   "operaciones": 235
+  },
+  {
+   "ticker": "ALUA",
+   "grupo": "accion",
+   "operaciones": 230
+  },
+  {
+   "ticker": "MSFT",
+   "grupo": "cedear",
+   "operaciones": 225
+  },
+  {
+   "ticker": "TSLA",
+   "grupo": "cedear",
+   "operaciones": 203
+  },
+  {
+   "ticker": "DELL",
+   "grupo": "cedear",
+   "operaciones": 195
+  },
+  {
+   "ticker": "SPCX",
+   "grupo": "cedear",
+   "operaciones": 194
+  },
+  {
+   "ticker": "BBAR",
+   "grupo": "accion",
+   "operaciones": 168
+  },
+  {
+   "ticker": "CEPU",
+   "grupo": "accion",
+   "operaciones": 152
+  },
+  {
+   "ticker": "MSTR",
+   "grupo": "cedear",
+   "operaciones": 151
+  },
+  {
+   "ticker": "EDN",
+   "grupo": "accion",
+   "operaciones": 149
+  },
+  {
+   "ticker": "SUPV",
+   "grupo": "accion",
+   "operaciones": 149
+  },
+  {
+   "ticker": "BMA",
+   "grupo": "accion",
+   "operaciones": 141
   }
  ]
 }
