@@ -66,6 +66,15 @@ def titulos_ia(modelo: str = "opus") -> list[dict]:
     if manual.exists():
         for t in json.loads(manual.read_text(encoding="utf-8"))["titulos"]:
             vistos.setdefault((t["tipo"], t["fecha_vencimiento"]), t)
+    # títulos estándar que la IA todavía no leyó: alta por reglas desde el comunicado de licitación (reglas.py)
+    try:
+        import reglas
+        for tk, n in reglas.nuevos().items():
+            d = decodificar(tk)
+            if d and (t := reglas.titulo(tk, d[0], n)):
+                vistos.setdefault((t["tipo"], t["fecha_vencimiento"]), t)
+    except Exception as e:  # noqa: BLE001
+        print(f"aviso: alta por reglas no disponible ({e})")
     return list(vistos.values())
 
 

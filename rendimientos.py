@@ -169,11 +169,18 @@ def dividendos(ticker: str) -> list[tuple[date, float]]:
     return out
 
 
+def boncer_vigente() -> tuple[str, dict]:
+    """El BONCER con cupón (TX28, TX31…) más corto que todavía no venció: cuando vence uno, pasa solo al siguiente."""
+    ts = [x for x in json.loads(open(Path(__file__).parent / "datos" / "titulos_manuales.json", encoding="utf-8").read())["titulos"]
+          if x["tipo"] == "bono_cer" and x.get("tasa_nominal_anual_pct") and x["fecha_vencimiento"] > date.today().isoformat()]
+    t = min(ts, key=lambda x: x["fecha_vencimiento"])
+    return "TX" + t["fecha_vencimiento"][2:4], t
+
+
 def bono_cer(desde: date, hasta: date) -> tuple[float, str]:
-    """TX28: precio final + pagos del período (en pesos, ajustados por CER) contra precio inicial."""
-    t = next(x for x in json.loads(open(Path(__file__).parent / "datos" / "titulos_manuales.json", encoding="utf-8").read())["titulos"]
-             if "2028" in x["fecha_vencimiento"] and x["tipo"] == "bono_cer")
-    precios, _ = historia("bonds", "TX28")
+    """BONCER vigente: precio final + pagos del período (en pesos, ajustados por CER) contra precio inicial."""
+    tk, t = boncer_vigente()
+    precios, _ = historia("bonds", tk)
     cer = I.serie_bcra(30, "2020-08-01", hasta.isoformat())
     rez = t["dias_habiles_rezago_cer"] or 10
     base = I.valor_en(cer, I.restar_habiles(date.fromisoformat(t["fecha_emision"]), rez))
@@ -254,7 +261,7 @@ def calcular() -> dict:
         {"id": "pf", "nombre": "Plazo fijo 30 días", "grupo": "base", "nota": "tasa del BCRA a 30 días, renovando cada 30 días", "f": plazo_fijo},
         {"id": "caucion", "nombre": "Caución a 1 día", "grupo": "base", "nota": "tasa de pases entre terceros a 1 día (BCRA), renovando todos los días", "f": caucion},
         {"id": "lecap", "nombre": "LECAP/BONCAP", "grupo": "base", "nota": "tasa fija, la más corta que cubre todo el período; sin historia pública de precios: se usan los propios, guardados desde el 06/11/2026", "f": tasa_fija},
-        {"id": "tx28", "nombre": "Bono CER (TX28)", "grupo": "base", "nota": "", "f": bono_cer},
+        {"id": "tx28", "nombre": f"Bono CER ({boncer_vigente()[0]})", "grupo": "base", "nota": "", "f": bono_cer},
     ]
     top = mas_operados()
     for t in top:
@@ -374,7 +381,7 @@ def seccion(datos: dict | None = None) -> str:
     cab = "".join(f'<th class="n">{v["nombre"]}</th>' for v in vs)
     return f"""<h2 id="inflacion-vs">¿Quién le ganó a la inflación?</h2>
 <p class="lead">Retorno total en pesos contra el IPC del mismo período (ventanas cerradas en el último IPC publicado). Universo: dólar oficial/MEP/CCL,
-plazo fijo, caución, LECAP, TX28 y las {TOP_N} acciones y CEDEAR con más operaciones del día (se renueva cada rueda). Dividendos reinvertidos.</p>
+plazo fijo, caución, LECAP, el BONCER vigente y las {TOP_N} acciones y CEDEAR con más operaciones del día (se renueva cada rueda). Dividendos reinvertidos.</p>
 <div id="rn">
 <div class="rn-barra">
 <div class="toggle" role="group" aria-label="Período">{per}</div>

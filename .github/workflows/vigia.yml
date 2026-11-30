@@ -1,0 +1,23 @@
+# A la mañana revisa que la corrida diaria de la noche anterior se haya ejecutado y terminado con los datos al día.
+# Si no (workflow roto, GitHub que no la lanzó, fuente caída), este workflow falla y GitHub manda un mail.
+name: Vigía de la corrida diaria
+
+on:
+  schedule:
+    - cron: "0 12 * * 2-6"     # 9:00 de Argentina, martes a sábado (revisa la rueda anterior)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  vigia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: python salud.py --vigia

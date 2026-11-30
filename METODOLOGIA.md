@@ -91,3 +91,19 @@ sobreajustan (Svensson tiene 6 parámetros).
   (no hay historia pública), aparece cuando el historial cubre la ventana.
 - **Nota del día**: tres líneas armadas por reglas con los datos del cierre (sin IA).
 - **Futuros de dólar**: no se incluyen; no hay una fuente pública gratuita de precios de Matba-Rofex/A3.
+
+## Agregado el 30/11/2026 (tarde): funcionamiento sin intervención
+
+- **Alta de títulos sin IA (reglas.py).** Los comunicados de resultados de licitación tienen formato fijo: de la fila
+  "(TICKER - nueva)" salen el vencimiento exacto, la TEM y la TIREA; la emisión es la licitación + 2 días hábiles. Con
+  plantillas por tipo (LECAP, BONCAP, LECER, BONCER cero cupón, dollar linked) alcanza para valuar. La IA sigue siendo
+  la fuente principal cuando hay crédito; las reglas cubren el resto. Control contra la IA en todo el historial:
+  TEM 6/6 iguales; fecha de emisión 27/29 (las 2 restantes se liquidaron a T+3). Quedan afuera TAMAR y BONTE con cupón.
+- **Control de frescura (salud.py).** Al final de cada corrida se compara la fecha del último dato de cada fuente
+  con la última rueda; si alguna supera su tolerancia la corrida termina en rojo (mail de GitHub) y la página lo
+  muestra arriba. Un segundo workflow (vigia.yml, 9:00 de martes a sábado) verifica que la corrida de la noche
+  haya existido: cubre el caso en que el proceso ni siquiera arranca.
+- **Histórico de variables (variables.py).** Cada cierre se guarda una fila en datos/variables_historial.csv con
+  los números de la página; EMBI, A3500 y caución se completan hacia atrás desde el 02/11/2026 con su fuente.
+- **Sin fechas fijas.** La sección de riesgo político usa la próxima asunción presidencial (10/12 cada 4 años) y
+  arma los nombres de los bonos de la lista; el comparador toma el BONCER con cupón vigente más corto.

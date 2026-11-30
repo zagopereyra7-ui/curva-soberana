@@ -294,5 +294,27 @@ class TestControlesIA(unittest.TestCase):
         self.assertEqual(malas, ["El ticker corresponde al vencimiento"])
 
 
+class TestReglasSinIA(unittest.TestCase):
+    """El alta por reglas (reglas.py) tiene que coincidir con lo que leyó la IA en todo el historial."""
+
+    def test_tem_igual_a_la_ia(self):
+        import reglas
+        r = reglas.control()
+        self.assertEqual(r["tasas_distintas"], [])
+        self.assertGreaterEqual(r["tasas_ok"], 5)
+
+    def test_emision_casi_siempre_igual(self):
+        import reglas
+        r = reglas.control()   # 2 de 29 se liquidaron a T+3 (S10N5, S31G6): se tolera hasta 10%
+        self.assertLessEqual(len(r["emision_distinta"]), 0.1 * (r["emision_ok"] + len(r["emision_distinta"])))
+
+    def test_lee_fila_de_comunicado(self):
+        import reglas
+        t = "|".join(["LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 26 DE FEBRERO DE 2027 (S26F7 - nueva)",
+                      "$ 3.783.368", "$ 2.078.224", "$ 2.078.224", "2,10% (**)", "28,32%", "$ 2.078.224"])
+        n = reglas.leer_comunicado(t)[0]
+        self.assertEqual((n["ticker"], n["vencimiento"], n["porcentajes"][:2]), ("S26F7", "2027-02-26", [2.10, 28.32]))
+
+
 if __name__ == "__main__":
     unittest.main()

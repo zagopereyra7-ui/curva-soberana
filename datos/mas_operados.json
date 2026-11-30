@@ -2,154 +2,154 @@
  "fecha": "2026-11-30",
  "especies": [
   {
+   "ticker": "IVV",
+   "grupo": "cedear",
+   "operaciones": 5739
+  },
+  {
    "ticker": "YPFD",
    "grupo": "accion",
-   "operaciones": 2327
+   "operaciones": 5546
   },
   {
    "ticker": "SPY",
    "grupo": "cedear",
-   "operaciones": 1572
+   "operaciones": 3851
   },
   {
    "ticker": "NVDA",
    "grupo": "cedear",
-   "operaciones": 1172
-  },
-  {
-   "ticker": "COME",
-   "grupo": "accion",
-   "operaciones": 918
-  },
-  {
-   "ticker": "GOOGL",
-   "grupo": "cedear",
-   "operaciones": 571
-  },
-  {
-   "ticker": "PAMP",
-   "grupo": "accion",
-   "operaciones": 485
-  },
-  {
-   "ticker": "AMZN",
-   "grupo": "cedear",
-   "operaciones": 430
-  },
-  {
-   "ticker": "SNDK",
-   "grupo": "cedear",
-   "operaciones": 429
-  },
-  {
-   "ticker": "ANT",
-   "grupo": "cedear",
-   "operaciones": 386
-  },
-  {
-   "ticker": "QQQ",
-   "grupo": "cedear",
-   "operaciones": 364
-  },
-  {
-   "ticker": "IBIT",
-   "grupo": "cedear",
-   "operaciones": 357
+   "operaciones": 3442
   },
   {
    "ticker": "GGAL",
    "grupo": "accion",
-   "operaciones": 335
+   "operaciones": 3027
   },
   {
-   "ticker": "BYMA",
+   "ticker": "COME",
    "grupo": "accion",
-   "operaciones": 326
+   "operaciones": 1967
   },
   {
-   "ticker": "KO",
+   "ticker": "GOOGL",
    "grupo": "cedear",
-   "operaciones": 314
+   "operaciones": 1775
   },
   {
-   "ticker": "AAPL",
+   "ticker": "SNDK",
    "grupo": "cedear",
-   "operaciones": 298
+   "operaciones": 1563
   },
   {
-   "ticker": "MELI",
+   "ticker": "IBIT",
    "grupo": "cedear",
-   "operaciones": 286
+   "operaciones": 1369
   },
   {
-   "ticker": "GLD",
-   "grupo": "cedear",
-   "operaciones": 275
+   "ticker": "PAMP",
+   "grupo": "accion",
+   "operaciones": 1298
   },
   {
-   "ticker": "VIST",
+   "ticker": "ANT",
    "grupo": "cedear",
-   "operaciones": 268
+   "operaciones": 1217
+  },
+  {
+   "ticker": "QQQ",
+   "grupo": "cedear",
+   "operaciones": 1149
   },
   {
    "ticker": "MU",
    "grupo": "cedear",
-   "operaciones": 235
+   "operaciones": 983
   },
   {
-   "ticker": "ALUA",
-   "grupo": "accion",
-   "operaciones": 230
-  },
-  {
-   "ticker": "MSFT",
+   "ticker": "AMZN",
    "grupo": "cedear",
-   "operaciones": 225
+   "operaciones": 953
   },
   {
-   "ticker": "TSLA",
+   "ticker": "VIST",
    "grupo": "cedear",
-   "operaciones": 203
-  },
-  {
-   "ticker": "DELL",
-   "grupo": "cedear",
-   "operaciones": 195
-  },
-  {
-   "ticker": "SPCX",
-   "grupo": "cedear",
-   "operaciones": 194
-  },
-  {
-   "ticker": "BBAR",
-   "grupo": "accion",
-   "operaciones": 168
-  },
-  {
-   "ticker": "CEPU",
-   "grupo": "accion",
-   "operaciones": 152
-  },
-  {
-   "ticker": "MSTR",
-   "grupo": "cedear",
-   "operaciones": 151
+   "operaciones": 930
   },
   {
    "ticker": "EDN",
    "grupo": "accion",
-   "operaciones": 149
+   "operaciones": 922
+  },
+  {
+   "ticker": "CEPU",
+   "grupo": "accion",
+   "operaciones": 853
+  },
+  {
+   "ticker": "MELI",
+   "grupo": "cedear",
+   "operaciones": 818
+  },
+  {
+   "ticker": "BYMA",
+   "grupo": "accion",
+   "operaciones": 788
+  },
+  {
+   "ticker": "GLD",
+   "grupo": "cedear",
+   "operaciones": 784
+  },
+  {
+   "ticker": "KO",
+   "grupo": "cedear",
+   "operaciones": 775
+  },
+  {
+   "ticker": "NU",
+   "grupo": "cedear",
+   "operaciones": 765
   },
   {
    "ticker": "SUPV",
    "grupo": "accion",
-   "operaciones": 149
+   "operaciones": 704
   },
   {
    "ticker": "BMA",
    "grupo": "accion",
-   "operaciones": 141
+   "operaciones": 678
+  },
+  {
+   "ticker": "MSFT",
+   "grupo": "cedear",
+   "operaciones": 622
+  },
+  {
+   "ticker": "AAPL",
+   "grupo": "cedear",
+   "operaciones": 617
+  },
+  {
+   "ticker": "ALUA",
+   "grupo": "accion",
+   "operaciones": 611
+  },
+  {
+   "ticker": "MSTR",
+   "grupo": "cedear",
+   "operaciones": 610
+  },
+  {
+   "ticker": "SPCX",
+   "grupo": "cedear",
+   "operaciones": 606
+  },
+  {
+   "ticker": "BBAR",
+   "grupo": "accion",
+   "operaciones": 579
   }
  ]
 }

@@ -23,6 +23,7 @@ import nelson_siegel as N
 import pesos as P
 import rem as R
 import rendimientos as RN
+import variables as V
 import riesgo_pais as RP
 
 BASE = Path(__file__).parent
@@ -31,9 +32,10 @@ BASE = Path(__file__).parent
 SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button[data-g]').forEach(b=>b.onclick=()=>"
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
 
-SECCIONES = [("riesgo", "Riesgo país", "Riesgo país"), ("dolares", "Curva USD", "Curva en dólares"), ("salto", "Dic-2027", "Riesgo político"),
+SECCIONES = [("riesgo", "Riesgo país", "Riesgo país"), ("dolares", "Curva USD", "Curva en dólares"), ("salto", D.CG_CORTO.capitalize(), "Riesgo político"),
              ("dolar", "Dólar", "Devaluación breakeven"), ("inflacion", "Inflación", "Inflación breakeven"),
-             ("inflacion-vs", "Comparador", "Rendimientos vs. inflación"), ("ia", "IA", "Qué hizo la IA")]
+             ("inflacion-vs", "Comparador", "Rendimientos vs. inflación"), ("historia", "Histórico", "Cómo se fueron moviendo"),
+             ("ia", "IA", "Qué hizo la IA")]
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
@@ -175,7 +177,7 @@ def nota_del_dia(d: dict, rp: dict | None, k: dict) -> str:
         print("nota del día:", e)
     mirar = []
     if k.get("forward"):
-        mirar.append(f'forward del tramo posterior a dic-2027 en {k["forward"]}')
+        mirar.append(f'forward del tramo posterior a {D.CG_CORTO} en {k["forward"]}')
     pronto = sorted((f["dias"], f["ticker"]) for f in d["filas"] if f["curva"] in ("pesos_fija", "cer", "dolar_linked") and 0 <= f.get("dias", -1) <= 10)
     if pronto:
         mirar.append("vencen en 10 días: " + ", ".join(t for _, t in pronto))
@@ -232,6 +234,13 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     if mf:
         k["forward"] = mf.group(1)
     nota = nota_del_dia(d, rp, k)
+    try:  # histórico diario de las variables (solo con precios de cierre)
+        vals = V.recolectar(d, rp, k, salto, curva_usd)
+        if not preliminar:
+            V.registrar(d["cierre"], vals, rp["serie"] if rp else None)
+    except Exception as e:  # noqa: BLE001
+        print("variables:", e)
+    historia = V.seccion()
     tiles = []
     if rp:
         sr = rp["serie"]
@@ -241,9 +250,9 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     if k.get("inf"):
         tiles.append(("inflacion", "Inflación breakeven, 3 meses", f'{k["inf"]} <em>mensual</em>', f'REM {k["inf_rem"]}'))
     if k.get("forward"):
-        tiles.append(("salto", "Forward post dic-2027 (Bonares)", k["forward"], "riesgo de continuidad"))
+        tiles.append(("salto", f"Forward post {D.CG_CORTO} (Bonares)", k["forward"], "riesgo de continuidad"))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
-    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + salto + dolar_mercado + inflacion + comparacion + ia_html)
+    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + salto + dolar_mercado + inflacion + comparacion + historia + ia_html)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
@@ -259,6 +268,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
 {est_d}
 {RN.ESTILOS}
 {RP.ESTILOS}
+{V.ESTILOS}
 {ESTILO_UX}
 </style></head><body>{aviso}
 <header class="top"><div class="top-in"><a class="marca" href="#">Monitor de bonos <span>AR</span></a><nav class="nav">{nav}</nav>
@@ -267,9 +277,9 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
 <div class="hero">
 <h1>Monitor de deuda soberana argentina</h1>
 <p class="intro">Curvas en dólares y en pesos, breakevens de inflación y devaluación contra el REM, riesgo país con su historia de eventos y el premio
-por riesgo político de 2027. Se recalcula solo cada rueda. La IA carga las condiciones de emisión desde el Boletín Oficial; cada dato se controla contra el texto.</p>
+por riesgo político de {D.CAMBIO_GOBIERNO.year}. Se recalcula solo cada rueda. Las condiciones de emisión se cargan solas desde el Boletín Oficial y los comunicados de licitación (IA o reglas), y cada dato se controla contra el texto.</p>
 <div class="meta"><span class="vivo">Cierre del {cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
-<div class="mapa">{mapa}</div>
+<!--SALUD--><div class="mapa">{mapa}</div>
 {nota}
 </div>
 {cuerpo}

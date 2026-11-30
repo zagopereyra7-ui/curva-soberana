@@ -102,12 +102,26 @@ def main(probar: bool = False) -> None:
     for tk, a in nuevos.items():
         elegidos[tk] = [a]
     ELEGIDOS.write_text(json.dumps(elegidos, ensure_ascii=False, indent=1), encoding="utf-8")
-    import leer_resultados  # lee con IA solo los comunicados que todavía no tienen lectura
-    leer_resultados.main()
+    import os
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        try:
+            import leer_resultados  # lee con IA solo los comunicados que todavía no tienen lectura
+            leer_resultados.main()
+        except Exception as e:  # noqa: BLE001  sin crédito o API caída: siguen las reglas
+            print(f"aviso: IA no disponible para comunicados ({str(e)[:80]}), se usan reglas")
+    import reglas
+    por_reglas = reglas.nuevos()
     for r in faltan:
-        if r["ticker"] in nuevos and (t := tasa_de(nuevos[r["ticker"]], r["vencimiento"])):
+        if r["ticker"] not in nuevos:
+            continue
+        t = tasa_de(nuevos[r["ticker"]], r["vencimiento"])
+        if t is None and r["ticker"] in por_reglas:   # sin lectura de IA: TEM y TIREA del comunicado por reglas
+            t = reglas.tasa(por_reglas[r["ticker"]])
+            if t and r["tipo"] == "bono_tasa_fija_pesos":   # BONTE con cupón: el formato no es estándar, queda para la IA
+                t = None
+        if t:
             tasas[r["ticker"]] = t
-            print(f"{r['ticker']}: TEM {t['tem_capitalizacion_pct']} · cupón {t['tasa_cupon_pct']}")
+            print(f"{r['ticker']}: TEM {t['tem_capitalizacion_pct']} · cupón {t['tasa_cupon_pct']} ({t.get('fuente', 'IA')})")
     TASAS.write_text(json.dumps(tasas, ensure_ascii=False, indent=1), encoding="utf-8")
 
 

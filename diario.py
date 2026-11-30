@@ -7,6 +7,7 @@
 5. REM: baja la encuesta mensual de expectativas del BCRA si salió una nueva.
 6. Tasas: para LECAP/BONCAP nuevas busca su primera licitación y la IA lee la tasa.
 7. Valuación, mercado vs. REM y página (actualizar.py).
+8. Control de frescura de cada fuente (salud.py): si algo quedó atrasado, la corrida termina en rojo.
 
 Uso: python diario.py      -> registro en datos/log_diario.txt
 """
@@ -65,10 +66,11 @@ def main() -> None:
                                                resultados_licitacion.bajar_todos()), reg)
     paso("Tickers", tickers.generar, reg)
     paso("REM del BCRA", rem.actualizar, reg)
-    if hay_clave:
-        paso("Tasas de licitación", tasas.main, reg)
+    paso("Tasas de licitación (IA si hay crédito, si no reglas)", tasas.main, reg)
     paso("Valuación y página", actualizar.main, reg)
     paso("Página única (dólares, pesos y quién le ganó a la inflación)", pagina.main, reg)
+    import salud
+    paso("Control de datos al día (si algo está atrasado, la corrida queda en rojo y llega un mail)", salud.main, reg)
     LOG.parent.mkdir(exist_ok=True)
     with LOG.open("a", encoding="utf-8") as fh:
         fh.write(f"--- {datetime.now():%Y-%m-%d %H:%M}\n" + "\n".join(reg) + "\n")

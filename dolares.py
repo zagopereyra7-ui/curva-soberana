@@ -24,7 +24,10 @@ import numpy as np
 import actualizar as A
 
 BASE = Path(__file__).parent
-CAMBIO_GOBIERNO = date(2027, 12, 10)
+# Asunciones presidenciales (10/12 cada 4 años): se usa la próxima, así la sección no queda fija en 2027.
+CAMBIOS_GOBIERNO = [date(2027, 12, 10), date(2031, 12, 10), date(2035, 12, 10), date(2039, 12, 10)]
+CAMBIO_GOBIERNO = next(x for x in CAMBIOS_GOBIERNO if x > date.today())
+CG_TXT, CG_CORTO = CAMBIO_GOBIERNO.strftime("%d/%m/%Y"), f"dic-{CAMBIO_GOBIERNO.year}"
 GRUPOS = [  # (grupo de actualizar.py, nombre, clase css, se ajusta curva)
     ("GD (ley NY)", "Globales · ley Nueva York", "ny", True),
     ("AL/AE (ley arg.)", "Bonares del canje · ley argentina", "ar", True),
@@ -293,9 +296,10 @@ def seccion_salto(filas: list[dict]) -> str:
     pa = sum(f["tir"] for f in antes) / len(antes)
     pd = sum(f["tir"] for f in despues) / len(despues)
     fw_med = sorted(fwds)[len(fwds) // 2] if fwds else None
-    return f"""<h2 id="salto">Riesgo político: el salto de diciembre de 2027</h2>
-<p class="lead">Los bonos que cobran todo antes del cambio de gobierno (10/12/2027) (AO27) rinden <b>{pct(pa)}</b>; los Bonares que
-vencen después (AO28/AO29/AN29), <b>{pct(pd)}</b> en promedio. La tasa implícita para el tramo posterior a 2027 (forward) es
+    n_antes, n_desp = "/".join(f["ticker"] for f in antes), "/".join(f["ticker"] for f in despues)
+    return f"""<h2 id="salto">Riesgo político: el salto de diciembre de {CAMBIO_GOBIERNO.year}</h2>
+<p class="lead">Los bonos que cobran todo antes del cambio de gobierno ({CG_TXT}) ({n_antes}) rinden <b>{pct(pa)}</b>; los Bonares que
+vencen después ({n_desp}), <b>{pct(pd)}</b> en promedio. La tasa implícita para el tramo posterior a {CAMBIO_GOBIERNO.year} (forward) es
 <b>{pct(fw_med)}</b> (mediana de los pares): eso es lo que el mercado cobra por el riesgo de continuidad, no por la duration.</p>
 <div class="tabla"><table><tr><th>Par (antes → después)</th><th class="n">TIR antes</th><th class="n">TIR después</th><th class="n">Diferencia</th><th class="n">Forward del tramo</th></tr>{filas_html}</table></div>
 <p class="mut">Solo Bonares bullet del Tesoro (mismo emisor y ley). Referencia BCRA: {", ".join(f'{f["ticker"]} {pct(f["tir"])}' for f in ref) or "–"}. Duration de Macaulay aproximada = MD × (1 + TIR).
@@ -325,7 +329,7 @@ def armar(d: dict, preliminar: bool) -> str:
     tir = {f["ticker"]: f for f in filas}
 
     def fila(f, s):
-        estado = ("No se grafica: " + html.escape(f["motivo"])) if f.get("solo_tabla") else "Fuera del ajuste: " + html.escape(f.get("motivo") or "") if f["revisar"] else ("Cobra todo antes del cambio de gobierno (10/12/2027)" if f["antes_elecciones"] else "")
+        estado = ("No se grafica: " + html.escape(f["motivo"])) if f.get("solo_tabla") else "Fuera del ajuste: " + html.escape(f.get("motivo") or "") if f["revisar"] else (f"Cobra todo antes del cambio de gobierno ({CG_TXT})" if f["antes_elecciones"] else "")
         a = s.get("ajuste")
         dist = "" if not a or f["revisar"] else f'{(f["tir"] - en_curva(a, f["md"])) * 100:+.0f} pb'
         return (f'<tr class="{"gris" if f["revisar"] else ""}"><td><b>{f["ticker"]}</b></td><td>{date.fromisoformat(f["vto"]):%d/%m/%Y}</td>'
@@ -387,11 +391,11 @@ td.pos{{color:var(--gana,#2f8a4e)}} td.neg{{color:var(--pierde,#c8321e)}}
 <div class="mut">Precios de cierre del {cierre} (data912; precio cable implícito: especie en dólar MEP × AL30C/AL30D, como Bloomberg) · generado {datetime.now():%d/%m/%Y %H:%M}</div>
 
 <h2>Rendimiento contra duration</h2>
-<div>{leyenda}<span class="ley"><span class="anillo"></span>cobra todo antes del cambio de gobierno (dic-2027)</span></div>
+<div>{leyenda}<span class="ley"><span class="anillo"></span>cobra todo antes del cambio de gobierno ({CG_CORTO})</span></div>
 {svg(series)}
 <p class="mut">TIR efectiva anual a precio cable (D × AL30C/AL30D); Bloomberg la publica semestral (~50 pb menos). Eje x: duration modificada.
 Curvas: Nelson-Siegel conjunto (misma forma, nivel propio por ley; λ = {lam_txt}), solo bonos líquidos. Residuo = TIR − curva: positivo = barato contra sus vecinos.
-Círculo vacío = fuera del ajuste por liquidez; anillo = cobra todo antes del 10/12/2027.</p>
+Círculo vacío = fuera del ajuste por liquidez; anillo = cobra todo antes del {CG_TXT}.</p>
 {movs}
 
 <h2>Ley Nueva York contra ley argentina</h2>
