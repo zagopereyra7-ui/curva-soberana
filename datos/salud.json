@@ -1,0 +1,69 @@
+{
+ "fecha": "2026-11-30",
+ "hora": "20:30",
+ "rueda": "2026-11-30",
+ "controles": [
+  {
+   "fuente": "Precios de bonos (data912)",
+   "dato": "2026-11-30",
+   "atraso_ruedas": 0,
+   "tolerancia": 1,
+   "que": "historial de cierres",
+   "ok": true
+  },
+  {
+   "fuente": "Riesgo país (EMBI)",
+   "dato": "2026-11-27",
+   "atraso_ruedas": 1,
+   "tolerancia": 3,
+   "que": "argentinadatos.com",
+   "ok": true
+  },
+  {
+   "fuente": "Mercados globales (Yahoo)",
+   "dato": "2026-11-30",
+   "atraso_ruedas": 0,
+   "tolerancia": 7,
+   "que": "tasa 10 años EE.UU., soja, Brent",
+   "ok": true
+  },
+  {
+   "fuente": "30 más operados",
+   "dato": "2026-11-30",
+   "atraso_ruedas": 0,
+   "tolerancia": 1,
+   "que": "comparador",
+   "ok": true
+  },
+  {
+   "fuente": "Histórico de variables",
+   "dato": "2026-11-30",
+   "atraso_ruedas": 0,
+   "tolerancia": 1,
+   "que": "datos/variables_historial.csv",
+   "ok": true
+  },
+  {
+   "fuente": "A3500 (BCRA)",
+   "dato": "2026-11-30",
+   "atraso_ruedas": 0,
+   "tolerancia": 2,
+   "que": "API del BCRA",
+   "ok": true
+  },
+  {
+   "fuente": "REM (BCRA)",
+   "dato": "2026-10-01",
+   "atraso_ruedas": 39,
+   "tolerancia": 45,
+   "que": "encuesta mensual",
+   "ok": true
+  }
+ ],
+ "avisos": [],
+ "atrasadas": [],
+ "sin_alta": [
+  "M10Y7"
+ ],
+ "ok": true
+}
