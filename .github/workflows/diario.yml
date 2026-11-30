@@ -41,4 +41,5 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "aviso: no se pudo pedir la publicación"
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "aviso - no se pudo pedir la publicacion"
