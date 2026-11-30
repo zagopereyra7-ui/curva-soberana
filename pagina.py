@@ -246,7 +246,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
         print("variables:", e)
     historia = V.seccion()
     try:
-        simulador = SIM.seccion(SIM.exportar(d, rp["serie"][-1][1] if rp else None, k))
+        simulador = SIM.seccion(SIM.exportar(d, rp["serie"][-1][1] if rp else None, k, ((rp or {}).get("spread") or {}).get("ust")))
     except Exception as e:  # noqa: BLE001  (sin simulador la página sale igual)
         print("simulador:", e)
         simulador = ""
