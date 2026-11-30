@@ -5,7 +5,12 @@ name: Actualización diaria
 on:
   schedule:
     - cron: "30 22 * * 1-5"
-  workflow_dispatch: {}        # botón para correrlo a mano
+  workflow_dispatch:           # botón para correrlo a mano
+    inputs:
+      publicar_ahora:
+        description: "Publicar ya con precios en vivo (no guarda historiales)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,6 +33,7 @@ jobs:
       - name: Correr el proceso diario
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PUBLICAR_AHORA: ${{ inputs.publicar_ahora && '1' || '0' }}
         run: python diario.py
       - name: Guardar cambios
         if: always()

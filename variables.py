@@ -35,6 +35,11 @@ VARIABLES = [
     ("inf_3m", "Inflación breakeven 3 meses (mensual)", "%", "Pesos"),
     ("inf_rem_3m", "Inflación REM 3 meses (mensual)", "%", "Pesos"),
     ("caucion", "Caución a 1 día (TNA)", "%", "Pesos"),
+    ("pd_actual", "Default por año con el gobierno actual (ley arg.)", "%", "Riesgo 2027"),
+    ("pd_post", "Default por año en los 2 años después del cambio (ley arg.)", "%", "Riesgo 2027"),
+    ("pd_post_ny", "Default por año en los 2 años después del cambio (ley NY)", "%", "Riesgo 2027"),
+    ("pd_largo", "Default por año, tramo largo (ley arg.)", "%", "Riesgo 2027"),
+    ("tamar_esp", "TAMAR esperada, bono TAMAR más largo", "%", "Pesos"),
 ]
 COLS = ["fecha"] + [v[0] for v in VARIABLES]
 
@@ -90,7 +95,7 @@ def registrar(fecha: str, valores: dict, embi: list | None = None) -> None:
     _escribir(list(filas.values()))
 
 
-def recolectar(d: dict, rp: dict | None, k: dict, salto: str, curva_usd: str) -> dict:
+def recolectar(d: dict, rp: dict | None, k: dict, salto: str, curva_usd: str, di_res: dict | None = None, tm: dict | None = None) -> dict:
     """Los números ya calculados por la página (mismos cálculos, sin recalcular nada)."""
     v: dict = {}
     if rp:
@@ -117,6 +122,11 @@ def recolectar(d: dict, rp: dict | None, k: dict, salto: str, curva_usd: str) ->
     m = re.search(r"diferencia de nivel NS\): ([+\-−]?\d+) pb", curva_usd)
     if m:
         v["prima_ley"] = num(m.group(1))
+    if di_res:
+        for col, key in (("pd_actual", "antes"), ("pd_post", "despues"), ("pd_post_ny", "despues_ny"), ("pd_largo", "largo")):
+            v[col] = None if di_res.get(key) is None else di_res[key] * 100
+    if tm and tm.get("bonos"):
+        v["tamar_esp"] = max(tm["bonos"], key=lambda b: b["vto"])["tamar_futura"]
     try:
         import instrumentos as I
         c = I.serie_bcra(150, DESDE_RELLENO, date.today().isoformat())
@@ -193,8 +203,8 @@ def seccion() -> str:
     return f"""<h2 id="historia">Cómo se fueron moviendo</h2>
 <p class="lead">Serie diaria de las variables de la página, guardada en cada cierre (datos/variables_historial.csv, descargable desde GitHub).
 Hacia atrás (desde sep-2020) se reconstruyó con las mismas fórmulas todo lo que tiene precios públicos: EMBI, A3500, caución, MEP, CCL,
-brecha, spread propio contra la curva de Treasuries de cada día y prima de ley (Nelson-Siegel). Forward post cambio de gobierno y breakevens no
-tienen historia pública de precios (AO27/AO28 y LECAP): se guardan desde el 30/11/2026.</p>
+brecha, spread propio contra la curva de Treasuries de cada día y prima de ley (Nelson-Siegel). Forward post cambio de gobierno, breakevens,
+probabilidad de default por tramo y TAMAR esperada no tienen historia pública de precios (AO27/AO28, LECAP): se guardan desde el 30/11/2026.</p>
 <div id="vh"><div class="vh-barra"><label>Variable <select id="vh-var">{opts}</select></label>
 <label>Comparar con <select id="vh-var2"><option value="">—</option>{opts}</select></label>
 <div class="toggle" role="group" aria-label="Período">{"".join(f'<button type="button" data-vper="{k}" aria-pressed="{str(k == "12").lower()}"{' class="on"' if k == "12" else ""}>{n}</button>' for k, n in (("1", "1M"), ("6", "6M"), ("12", "1A"), ("36", "3A"), ("todo", "Desde 2020")))}</div></div>

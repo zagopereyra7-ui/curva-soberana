@@ -108,6 +108,12 @@ def cargar_backtest() -> dict | None:
             "generado": datetime.fromtimestamp(res.stat().st_mtime).strftime("%d/%m/%Y")}
 
 
+def publicar_ahora() -> bool:
+    """PUBLICAR_AHORA=1 (botón del workflow): publica la página con los precios en vivo pero sin tocar ningún historial."""
+    import os
+    return os.environ.get("PUBLICAR_AHORA") == "1"
+
+
 def rueda_cerrada() -> bool:
     """True si ya cerró la rueda de hoy (o no hubo rueda). Antes de las 17:30 de un día hábil, los precios
     'en vivo' son parciales (pocas operaciones): sirven para mirar la página pero no se guardan en los historiales,

@@ -150,3 +150,11 @@ ponderados por probabilidad; también se muestra el umbral que separa ganar de p
 - Controles diarios (datos/controles_modelos.json, salud.py): el simulador sin default tiene que reproducir la TIR MEP de
   cada bono (si no, la corrida queda en rojo) y el ajuste por tramos no puede errar más de US$ 5 por bono (aviso).
 - Los datos pesados (EMBI desde 1999 e histórico) van a docs/datos/*.json y se cargan después: la página pasa de ~680 a ~180 KB.
+
+## Agregado el 30/11/2026 (tarde-noche)
+- Riesgo 2027: rangos según recupero (25–40%) en portada y tarjetas, y ajuste sin los bonos poco líquidos como control de robustez.
+- Histórico: se guardan también la probabilidad de default por tramo (gobierno actual, dos años siguientes, tramo largo; ley arg.
+  y NY) y la TAMAR esperada del bono TAMAR más largo.
+- Pesos · 3 (carry.py): dólar de equilibrio de cada LECAP/BONCAP contra el techo de la banda, y TAMAR que espera el mercado
+  (tamar.py, antes solo en la página técnica). Duales sin valuar (requieren modelo de opciones).
+- Workflow: opción "publicar ahora" (PUBLICAR_AHORA=1) que publica con precios en vivo sin guardar ningún historial.

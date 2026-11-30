@@ -26,6 +26,7 @@ import rendimientos as RN
 import variables as V
 import simulador as SIM
 import default_implicito as DI
+import carry as CA
 
 CARGA = ("<script>window.cargarDatos=id=>{const el=document.getElementById(id);return el.dataset.src?"
          "fetch(el.dataset.src).then(r=>r.json()):Promise.resolve(JSON.parse(el.textContent))}</script>")
@@ -40,7 +41,7 @@ SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelect
 
 SECCIONES = [("riesgo", "Riesgo país", "Riesgo soberano · 1"), ("dolares", "Curva USD", "Riesgo soberano · 2"),
              ("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Riesgo soberano · 3"), ("dolar", "Dólar", "Pesos · 1"),
-             ("inflacion", "Inflación", "Pesos · 2"), ("simulador", "Simulador", "Herramientas · 1"), ("inflacion-vs", "Comparador", "Herramientas · 2"),
+             ("inflacion", "Inflación", "Pesos · 2"), ("carry", "Carry", "Pesos · 3"), ("simulador", "Simulador", "Herramientas · 1"), ("inflacion-vs", "Comparador", "Herramientas · 2"),
              ("historia", "Histórico", "Herramientas · 3"), ("ia", "Método", "Cómo se hace")]
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
@@ -171,8 +172,8 @@ def conclusion(d: dict, rp: dict | None, k: dict, di: dict | None, vals: dict) -
         items.append(("Riesgo país", f'<b>{mil(hoy)} pb</b> ({mil(dpb, True)} en la rueda, {mil(hoy - s[-6][1], True)} en la semana){rango}.'))
     if di:
         r = DI.resumen(di)
-        t = (f'El mercado pone <b>{DI._pct(r["antes"])}</b> de default por año mientras gobierna el oficialismo (hasta el {D.CAMBIO_GOBIERNO:%d/%m/%Y}) y <b>{DI._pct(r["despues"])}</b> en {r["tramo"]} '
-             f'(ley argentina; Nueva York {DI._pct(r["despues_ny"])})')
+        t = (f'El mercado pone <b>{DI.rango(r["antes_r25"], r["antes"])}</b> de default por año mientras gobierna el oficialismo (hasta el {D.CAMBIO_GOBIERNO:%d/%m/%Y}) y <b>{DI.rango(r["despues_r25"], r["despues"])}</b> en {r["tramo"]} '
+             f'(ley argentina, según el recupero que se suponga; Nueva York {DI._pct(r["despues_ny"])})')
         items.append(("Riesgo 2027", t + (f'. Forward de los Bonares después de {D.CAMBIO_GOBIERNO.year}: <b>{k["forward"]}</b>.' if k.get("forward") else ".")))
     if vals.get("prima_ley") is not None:
         items.append(("Ley", f'Los Bonares (ley argentina) rinden <b>{abs(vals["prima_ley"]):.0f} pb {"más" if vals["prima_ley"] >= 0 else "menos"}</b> que los Globales al mismo plazo (prima de ley, Nelson-Siegel).'))
@@ -267,8 +268,9 @@ def nota_del_dia(d: dict, rp: dict | None, k: dict) -> str:
             "".join(f"<li>{x}</li>" for x in lineas) + "</ul></div>")
 
 
-def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
-    est_d, _, sec_d = partes(D.armar(d, preliminar))
+def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = None, en_vivo: bool = False) -> str:
+    guardar = (not preliminar) if guardar is None else guardar
+    est_d, _, sec_d = partes(D.armar(d, preliminar))   # D.armar solo guarda con la rueda cerrada
     est_p, cabeza_p, sec_p = partes(P.armar(d, ns, rem, preliminar, ia, res))
     parrafo = re.sub(r"^.*?</div>\s*", "", cabeza_p.split("<h1>", 1)[1], count=1, flags=re.S)  # saca h1 y la línea de fuentes
     por_titulo = dict(sec_p)
@@ -308,19 +310,25 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     mf = re.search(r"\(forward\) es\s*<b>(.*?)</b>", salto)
     if mf:
         k["forward"] = mf.group(1)
-    vals: dict = {}
-    try:  # histórico diario de las variables (solo con precios de cierre)
-        vals = V.recolectar(d, rp, k, salto, curva_usd)
-        if not preliminar:
-            V.registrar(d["cierre"], vals, rp["serie"] if rp else None)
-    except Exception as e:  # noqa: BLE001
-        print("variables:", e)
-    historia = V.seccion()
     try:
         di = DI.calcular(d, ((rp or {}).get("spread") or {}).get("ust"), D.CAMBIO_GOBIERNO)
     except Exception as e:  # noqa: BLE001
         print("default implícito:", e)
         di = None
+    try:
+        carry_filas, tm = CA.carry(d, rem), CA.tamar(d, ns)
+        seccion_carry = CA.seccion(carry_filas, tm, d["a3500"][max(d["a3500"])])
+    except Exception as e:  # noqa: BLE001
+        print("carry/TAMAR:", e)
+        tm, seccion_carry = None, ""
+    vals: dict = {}
+    try:  # histórico diario de las variables (solo con precios de cierre)
+        vals = V.recolectar(d, rp, k, salto, curva_usd, DI.resumen(di) if di else None, tm)
+        if guardar:
+            V.registrar(d["cierre"], vals, rp["serie"] if rp else None)
+    except Exception as e:  # noqa: BLE001
+        print("variables:", e)
+    historia = V.seccion()
     riesgo2027 = DI.seccion(di, salto, k.get("forward"))
     nota = conclusion(d, rp, k, di, vals)
     try:
@@ -342,10 +350,10 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
         tiles.append(("inflacion", "Inflación breakeven, 3 meses", f'{k["inf"]} <em>mensual</em>', f'REM {k["inf_rem"]}'))
     if di:
         rs = DI.resumen(di)
-        tiles.insert(1, ("riesgo2027", f"Default por año en {rs['tramo']}", DI._pct(rs["despues"]),
-                         f'implícito, ley arg. · con el gobierno actual {DI._pct(rs["antes"])}'))
+        tiles.insert(1, ("riesgo2027", f"Default por año en {rs['tramo']}", DI.rango(rs["despues_r25"], rs["despues"]),
+                         f'implícito, ley arg., recupero 25–40% · con el gobierno actual {DI.rango(rs["antes_r25"], rs["antes"])}'))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
-    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + riesgo2027 + dolar_mercado + inflacion + simulador + comparacion + historia + ia_html)
+    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + riesgo2027 + dolar_mercado + inflacion + seccion_carry + simulador + comparacion + historia + ia_html)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
@@ -373,7 +381,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
 <h1>Monitor de deuda soberana argentina</h1>
 <p class="intro">Qué descuentan hoy los precios de la deuda argentina: riesgo país y su historia, curva en dólares por ley, probabilidad de default
 antes y después del cambio de gobierno de {D.CAMBIO_GOBIERNO.year}, y dólar e inflación implícitos en pesos. Se recalcula solo cada rueda; cada número se puede rastrear hasta su fuente.</p>
-<div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if preliminar else "Cierre del " + cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
+<div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if (preliminar or en_vivo) else "Cierre del " + cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
 <!--SALUD--><div class="mapa">{mapa}</div>
 <a class="sim-cta" href="#simulador"><b>¿Gano o pierdo con un bono?</b><span>Simulador: escenarios de pago o default con sus condiciones y probabilidades →</span></a>
 {nota}
@@ -398,7 +406,8 @@ def diferir(html: str) -> str:
 
 
 def main() -> None:
-    preliminar = not A.rueda_cerrada()
+    cerrada, ahora = A.rueda_cerrada(), A.publicar_ahora()
+    preliminar = not cerrada and not ahora      # "publicar ahora": versión publicada con precios en vivo, sin guardar historiales
     d = A.cargar()
     rem = R.cargar()
     ns = N.calcular(d["filas"], d["liq"], d["cer"], rem)
@@ -406,11 +415,11 @@ def main() -> None:
     controles_ia.correr()
     ia = P.datos_ia()
     res = None
-    if not preliminar:                      # el párrafo de la IA solo con precios de cierre (sin crédito, se saltea)
+    if cerrada:                             # el párrafo de la IA solo con precios de cierre (sin crédito, se saltea)
         import resumen_ia
         res = P.resumen_ia_del_dia(resumen_ia, d, ns, rem)
     destino = BASE / "docs" / ("preliminar.html" if preliminar else "index.html")
-    html = armar(d, ns, rem, preliminar, ia, res)
+    html = armar(d, ns, rem, preliminar, ia, res, guardar=cerrada, en_vivo=ahora and not cerrada)
     destino.write_text(html if preliminar else diferir(html), encoding="utf-8")
     print("página:", destino.name)
 

@@ -322,7 +322,7 @@ def armar(d: dict, preliminar: bool) -> str:
     for grupo, nombre, clase, ajusta in GRUPOS:
         bonos = sorted([f for f in filas if f["grupo"] == grupo], key=lambda f: f["md"])
         series.append({"grupo": grupo, "nombre": nombre, "clase": clase, "bonos": bonos, "ajuste": ns.get(grupo)})
-    if not preliminar:
+    if not preliminar and A.rueda_cerrada():   # con 'publicar ahora' (rueda abierta) no se guarda
         guardar_historial(d["cierre"], filas)
     movs = movimientos(filas)
     salto = seccion_salto(filas)

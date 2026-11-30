@@ -139,6 +139,8 @@ def main() -> None:
     import actualizar as A
     r = revisar()
     if not A.rueda_cerrada():      # corrida de la mañana o manual: solo informa (no pisa el control de la noche que mira vigia)
+        if A.publicar_ahora():
+            marcar_pagina(r)
         print("salud (rueda abierta, solo informa):", "ok" if r["ok"] else r["atrasadas"])
         return
     SALUD.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")

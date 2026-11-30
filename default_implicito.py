@@ -183,7 +183,10 @@ def calcular(d: dict, ust_par: list | None, cambio: date) -> dict | None:
     cortes = [(x - liq).days / 365 for x in fechas]
     nombres = [f"Gobierno actual (hasta el {cambio:%d/%m/%Y})", f"{a + 1}–{a + 2}", f"{a + 3}–{a + 5}", f"{a + 6}–{a + 9}", f"{a + 10} en adelante"]
     curvas = {ley: bootstrap([b for b in bonos if b["ley"] == ley], cero, cortes) for ley, _, _ in LEYES}
-    return {"bonos": bonos, "curvas": curvas, "cortes": cortes, "nombres": nombres, "cambio": cambio, "liq": liq}
+    # sensibilidad: con recupero 25% y sin los bonos marcados con poca liquidez
+    r25 = {ley: bootstrap([b for b in bonos if b["ley"] == ley], cero, cortes, RECUPERO_ALT) for ley, _, _ in LEYES}
+    liq_ok = {ley: bootstrap([b for b in bonos if b["ley"] == ley and not b["revisar"]], cero, cortes) for ley, _, _ in LEYES}
+    return {"bonos": bonos, "curvas": curvas, "r25": r25, "liquidos": liq_ok, "cortes": cortes, "nombres": nombres, "cambio": cambio, "liq": liq}
 
 
 # ---------- presentación ----------
@@ -201,9 +204,19 @@ def _anual(l):
 
 def resumen(r: dict) -> dict:
     """Números clave para la portada y la conclusión: default por año antes y después del cambio de gobierno (ley arg.)."""
-    ar, ny = r["curvas"]["AR"], r["curvas"]["NY"]
+    ar, ny, a25 = r["curvas"]["AR"], r["curvas"]["NY"], r["r25"]["AR"]
     return {"antes": _anual(ar[0]["lam"]), "despues": _anual(ar[1]["lam"]), "despues_ny": _anual(ny[1]["lam"]),
-            "largo": _anual(ar[3]["lam"]), "largo_ny": _anual(ny[3]["lam"]), "tramo": r["nombres"][1], "tramo_largo": r["nombres"][3]}
+            "largo": _anual(ar[3]["lam"]), "largo_ny": _anual(ny[3]["lam"]), "tramo": r["nombres"][1], "tramo_largo": r["nombres"][3],
+            "antes_r25": _anual(a25[0]["lam"]), "despues_r25": _anual(a25[1]["lam"]), "largo_r25": _anual(a25[3]["lam"]),
+            "despues_liq": _anual(r["liquidos"]["AR"][1]["lam"])}
+
+
+def rango(a, b) -> str:
+    """'30–38%' con el menor primero (recupero 25% da menos probabilidad que 40%)."""
+    xs = sorted(x for x in (a, b) if x is not None)
+    if not xs:
+        return "–"
+    return _pct(xs[0]) if len(xs) == 1 or round(xs[0] * 100) == round(xs[-1] * 100) else f"{xs[0] * 100:.0f}–{xs[-1] * 100:.0f}%"
 
 
 def grafico(r: dict) -> str:
@@ -261,8 +274,10 @@ def seccion(r: dict | None, salto_html: str, forward: str | None) -> str:
     if not r:
         return f'<h2 id="riesgo2027">Riesgo político {anio}</h2>{salto_html}'
     s = resumen(r)
-    tabla = "".join(f'<tr><td>{n}</td>' + "".join(f'<td class="n"><b>{_pct(_anual(r["curvas"][ley][i]["lam"]))}</b></td>' for ley, _, _ in LEYES) + "</tr>"
+    tabla = "".join(f'<tr><td>{n}</td>' + "".join(f'<td class="n"><b>{_pct(_anual(r["curvas"][ley][i]["lam"]))}</b></td>' for ley, _, _ in LEYES)
+                    + f'<td class="n">{_pct(_anual(r["r25"]["AR"][i]["lam"]))}</td><td class="n">{_pct(_anual(r["liquidos"]["AR"][i]["lam"]))}</td></tr>'
                     for i, n in enumerate(r["nombres"]))
+    poco = ", ".join(b["ticker"] for b in r["bonos"] if b["revisar"]) or "ninguno"
     bonos = "".join(
         f'<tr class="{"gris" if b["revisar"] else ""}"><td><b>{b["ticker"]}</b></td><td>{"NY" if b["ley"] == "NY" else "Arg."}</td>'
         f'<td>{date.fromisoformat(b["vto"]):%d/%m/%Y}</td><td class="n">{_n(b["tir"])}%</td><td class="n">{_n(b["ust"], 2)}%</td>'
@@ -274,18 +289,19 @@ def seccion(r: dict | None, salto_html: str, forward: str | None) -> str:
 <p class="lead">Los bonos que cobran todo antes del {cambio:%d/%m/%Y} rinden mucho menos que los que dependen del gobierno siguiente. Dos formas de medirlo que
 llegan a lo mismo: el mercado pone el riesgo de no cobrar <b>después</b> de {anio}.</p>
 <div class="rp27-k">
-<div><small>Default por año con el gobierno actual (hasta el {cambio:%d/%m/%Y})</small><b>{_pct(s["antes"])}</b><span>implícito en el precio del AO27, ley argentina</span></div>
-<div><small>Default por año en {s["tramo"]}</small><b>{_pct(s["despues"])}</b><span>ley argentina · ley Nueva York {_pct(s["despues_ny"])}</span></div>
-<div><small>Default por año en {s["tramo_largo"]}</small><b>{_pct(s["largo"])}</b><span>ley argentina · ley Nueva York {_pct(s["largo_ny"])}</span></div>
+<div><small>Default por año con el gobierno actual (hasta el {cambio:%d/%m/%Y})</small><b>{rango(s["antes_r25"], s["antes"])}</b><span>implícito en el precio del AO27, ley argentina</span></div>
+<div><small>Default por año en {s["tramo"]}</small><b>{rango(s["despues_r25"], s["despues"])}</b><span>ley argentina · ley Nueva York {_pct(s["despues_ny"])}</span></div>
+<div><small>Default por año en {s["tramo_largo"]}</small><b>{rango(s["largo_r25"], s["largo"])}</b><span>ley argentina · ley Nueva York {_pct(s["largo_ny"])}</span></div>
 {k3}</div>
 <h3>Medición 1 · Probabilidad de default por año, por tramo</h3>
 <div class="tabla" style="padding:4px 0">{grafico(r)}</div>
 <div class="rp27-ley">{"".join(f'<span><i style="background:{col}"></i>{n}</span>' for _, n, col in LEYES)}<span>· puntos abajo: vencimientos que fijan cada tramo</span></div>
-<div class="tabla"><table><tr><th>Tramo</th>{"".join(f'<th class="n">{n}</th>' for _, n, _ in LEYES)}</tr>{tabla}</table></div>
+<div class="tabla"><table><tr><th>Tramo</th>{"".join(f'<th class="n">{n}</th>' for _, n, _ in LEYES)}<th class="n">Ley arg., recupero {RECUPERO_ALT:.0f}%</th><th class="n">Ley arg., sin bonos poco líquidos</th></tr>{tabla}</table></div>
 <p class="mut">Probabilidad de default dentro de cada año del tramo que hace que el valor esperado de los pagos (recupero {RECUPERO:.0f}% del capital), descontado a la curva cero
 cupón de EE.UU., sea igual al precio de hoy. Ajuste conjunto de todos los tramos de cada ley (error medido en puntos de TIR, con una penalidad chica a los saltos entre tramos
 posteriores al cambio de gobierno; en ese corte no hay penalidad porque es el quiebre que se quiere medir). Ley Nueva York no tiene bonos que venzan antes del cambio de gobierno: ese tramo no se puede medir. Es un techo:
-incluye la prima que el mercado cobra por cargar el riesgo.</p>
+incluye la prima que el mercado cobra por cargar el riesgo. Sensibilidad: con menos recupero, la misma TIR implica menos probabilidad (los rangos de arriba
+van de recupero {RECUPERO_ALT:.0f}% a {RECUPERO:.0f}%); la última columna rehace el ajuste sin los bonos con poca liquidez hoy ({poco}): si cambia mucho, ese tramo depende de precios poco confiables.</p>
 {salto_html}
 <details class="detalle"><summary>Bono por bono (λ constante por bono) y error del ajuste por tramos</summary>
 <div class="tabla"><table><tr><th>Bono</th><th>Ley</th><th>Vence</th><th class="n">TIR cable</th><th class="n">Treasury cero</th><th class="n">Por año</th>
