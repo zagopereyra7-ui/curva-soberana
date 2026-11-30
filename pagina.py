@@ -27,6 +27,7 @@ import variables as V
 import simulador as SIM
 import default_implicito as DI
 import carry as CA
+import herramientas_usd as HU
 
 CARGA = ("<script>window.cargarDatos=id=>{const el=document.getElementById(id);return el.dataset.src?"
          "fetch(el.dataset.src).then(r=>r.json()):Promise.resolve(JSON.parse(el.textContent))}</script>")
@@ -39,10 +40,10 @@ BASE = Path(__file__).parent
 SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button[data-g]').forEach(b=>b.onclick=()=>"
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
 
-SECCIONES = [("riesgo", "Riesgo país", "Riesgo soberano · 1"), ("dolares", "Curva USD", "Riesgo soberano · 2"),
-             ("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Riesgo soberano · 3"), ("dolar", "Dólar", "Pesos · 1"),
-             ("inflacion", "Inflación", "Pesos · 2"), ("carry", "Carry", "Pesos · 3"), ("simulador", "Simulador", "Herramientas · 1"), ("inflacion-vs", "Comparador", "Herramientas · 2"),
-             ("historia", "Histórico", "Herramientas · 3"), ("ia", "Método", "Cómo se hace")]
+SECCIONES = [("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Análisis propio · 1"), ("herramientas", "Herramientas", "Análisis propio · 2"),
+             ("simulador", "Simulador", "Análisis propio · 3"), ("carry", "Carry", "Análisis propio · 4"), ("riesgo", "Riesgo país", "Análisis propio · 5"),
+             ("dolares", "Curva USD", "Datos de base · 1"), ("dolar", "Dólar", "Datos de base · 2"), ("inflacion", "Inflación", "Datos de base · 3"),
+             ("inflacion-vs", "Comparador", "Datos de base · 4"), ("historia", "Histórico", "Datos de base · 5"), ("ia", "Método", "Cómo se hace")]
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
@@ -73,6 +74,8 @@ details.nota p{font-size:12.5px;color:var(--mut);line-height:1.6;margin:8px 0;ma
 .mapa .tile small{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--acento);font-weight:600}
 .mapa .tile b{font-size:30px}
 @media (max-width:600px){.card{padding:6px 16px 18px}.mapa{grid-template-columns:1fr 1fr;gap:8px}.mapa a{padding:12px}.mapa .tile b{font-size:21px}.mapa .tile small{font-size:9.5px}.tile span{font-size:11px;line-height:1.35;display:block}.meta span{font-size:11.5px}}
+.bloque{display:flex;flex-direction:column;gap:2px;margin:44px 0 0;padding:0 4px 4px;border-bottom:2px solid var(--line)}
+.bloque b{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}.bloque span{font-size:13.5px;color:var(--mut)}
 .concl{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px 8px;margin:16px 0 0;box-shadow:var(--sombra)}
 .concl-t{font-weight:700;font-size:16px;margin:0 0 8px}.concl-t span{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .ci{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
@@ -150,7 +153,7 @@ def partes(pagina: str) -> tuple[str, str, list[tuple[str, str]]]:
 
 
 LEADS = {
-    "riesgo": "EMBI desde 1999 con los hechos que lo movieron y cuánto reaccionó a cada uno. Se puede comparar con mercados globales.",
+    "riesgo": "Qué tipo de hecho mueve al riesgo país y cuánto: 80 eventos con la reacción medida, y la serie desde 1999.",
     "dolares": "TIR contra duration por ley, con la curva ajustada. Por encima de su curva, el bono está barato contra sus vecinos.",
     "riesgo2027": "Cuánto riesgo de no cobrar pone el mercado antes y después del cambio de gobierno. Dos mediciones que llegan a lo mismo.",
     "dolar": "Dólar oficial que descuentan los bonos en pesos, contra el REM y el techo de la banda.",
@@ -393,12 +396,17 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
     try:
         sim_datos = SIM.exportar(d, rp["serie"][-1][1] if rp else None, k, ((rp or {}).get("spread") or {}).get("ust"), D.CAMBIO_GOBIERNO)
         simulador = SIM.seccion(sim_datos)
+        try:
+            herramientas = HU.seccion(HU.exportar(sim_datos, ((rp or {}).get("spread") or {}).get("ust"), D.CAMBIO_GOBIERNO))
+        except Exception as e:  # noqa: BLE001
+            print("herramientas:", e)
+            herramientas = ""
         import json
         (BASE / "datos" / "controles_modelos.json").write_text(json.dumps(
             {"fecha": d["cierre"], "simulador_tir": SIM.control(sim_datos), "default_ajuste": DI.control(di)}, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception as e:  # noqa: BLE001  (sin simulador la página sale igual)
         print("simulador:", e)
-        simulador = ""
+        simulador, herramientas = "", ""
     tiles = []
     if rp:
         sr = rp["serie"]
@@ -412,7 +420,8 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
         tiles.insert(1, ("riesgo2027", f"Default por año en {rs['tramo']}", DI.rango(rs["despues_r25"], rs["despues"]),
                          f'implícito, ley arg., recupero 25–40% · con el gobierno actual {DI.rango(rs["antes_r25"], rs["antes"])}'))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
-    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + riesgo2027 + dolar_mercado + inflacion + seccion_carry + simulador + comparacion + historia + ia_html)
+    cuerpo = en_tarjetas(parrafo + riesgo2027 + herramientas + simulador + seccion_carry + riesgo + curva_usd + dolar_mercado + inflacion + comparacion + historia + ia_html)
+    cuerpo = cuerpo.replace('<section class="card" id="dolares"', '<div class="bloque"><b>Datos de base</b><span>Lo que alimenta los cálculos de arriba: curvas, implícitos y series. Se consigue en otros lados; acá está para rastrear cada número.</span></div>\n<section class="card" id="dolares"', 1)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM {rem["edicion"]}' if rem else "sin REM"
@@ -430,6 +439,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
 {RP.ESTILOS}
 {V.ESTILOS}
 {DI.ESTILOS}
+{HU.ESTILOS}
 {SIM.ESTILOS}
 {ESTILO_UX}
 </style></head><body>{aviso}
@@ -441,7 +451,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
 <p class="intro">Qué descuentan hoy los precios de la deuda argentina. Se actualiza solo cada rueda.</p>
 <div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if (preliminar or en_vivo) else "Cierre del " + cierre}</span><span>data912 · BCRA · JP Morgan · {rem_txt}</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
 <!--SALUD--><div class="mapa">{mapa}</div>
-<a class="sim-cta" href="#simulador"><b>¿Gano o pierdo con un bono?</b><span>Simulador: escenarios de pago o default con sus condiciones y probabilidades →</span></a>
+<a class="sim-cta" href="#herramientas"><b>Probá tus supuestos</b><span>Reestructuración de toda la curva, riesgo país objetivo, barato o caro para vos, y el simulador de un bono ↓</span></a>
 {nota}
 </div>
 {cuerpo}

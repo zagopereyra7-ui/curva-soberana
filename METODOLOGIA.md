@@ -158,3 +158,12 @@ ponderados por probabilidad; también se muestra el umbral que separa ganar de p
 - Pesos · 3 (carry.py): dólar de equilibrio de cada LECAP/BONCAP contra el techo de la banda, y TAMAR que espera el mercado
   (tamar.py, antes solo en la página técnica). Duales sin valuar (requieren modelo de opciones).
 - Workflow: opción "publicar ahora" (PUBLICAR_AHORA=1) que publica con precios en vivo sin guardar ningún historial.
+
+## Herramientas y reorganización (30/11/2026, noche)
+- La página pone primero el análisis propio (riesgo 2027, herramientas, simulador, carry, qué mueve al riesgo país) y abajo los
+  "Datos de base" (curvas, implícitos, comparador, histórico), que se consiguen en otros lados.
+- herramientas_usd.py, tres herramientas sobre todos los bonos en dólares (cálculo en el navegador): reestructuración de toda la
+  curva con condiciones de canje y trato a ley NY; precio y retorno con un riesgo país objetivo en una fecha (y el máximo para no
+  perder); probabilidad de default que paga el precio de cada bono contra la del usuario y retorno esperado con la suya.
+- Estudio de eventos: reacción del riesgo país por tipo de evento en los últimos 10 años (5 ruedas, en % del nivel). Se sumaron
+  23 eventos 2016–2025 (79 en total). Faltan los de 2026.

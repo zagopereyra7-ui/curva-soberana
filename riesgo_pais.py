@@ -220,6 +220,40 @@ dibujar();
 })()</script>"""
 
 
+def estudio(eventos: list[dict], anios: int = 10) -> str:
+    """Qué mueve al riesgo país: reacción promedio por tipo de evento en los últimos 'anios' años (rueda previa contra 5 ruedas
+    después). En % del nivel, para comparar 2018 (≈600 pb) con 2023 (≈2.500 pb)."""
+    import statistics as st
+    desde = (date.today() - timedelta(days=365 * anios)).isoformat()
+    ev = [e for e in eventos if e["fecha"] >= desde]
+    if not ev:
+        return ""
+    filas, det = [], []
+    for cat, nombre in CATEGORIAS.items():
+        xs = sorted([e for e in ev if e["cat"] == cat], key=lambda e: e["dpct"])
+        if not xs:
+            continue
+        pcts = [e["dpct"] for e in xs]
+        filas.append((st.mean(abs(x) for x in pcts), nombre, len(xs), st.mean(pcts), st.median(pcts), sum(x > 0 for x in pcts) / len(xs), xs[-1], xs[0]))
+        det.append(f'<details class="detalle"><summary>{nombre} ({len(xs)})</summary><div class="tabla"><table><tr><th>Fecha</th><th>Evento</th><th class="n">pb</th><th class="n">%</th></tr>'
+                   + "".join(f'<tr><td>{date.fromisoformat(e["fecha"]):%d/%m/%Y}</td><td>{e["titulo"]}</td><td class="n {"neg" if e["dpb"] > 0 else "pos"}">{e["dpb"]:+.0f}</td>'
+                             f'<td class="n {"neg" if e["dpb"] > 0 else "pos"}">{f"{e['dpct']:+.1f}".replace(".", ",")}%</td></tr>' for e in sorted(xs, key=lambda e: e["fecha"], reverse=True))
+                   + "</table></div></details>")
+    cf = lambda v, sg=True: (f"{v:+.1f}" if sg else f"{v:.1f}").replace(".", ",")
+    filas.sort(reverse=True)
+    ext = max(abs(f[3]) for f in filas) or 1
+    barra = lambda v: (f'<div class="evb"><i style="left:{50 if v >= 0 else 50 - abs(v) / ext * 50:.1f}%;width:{abs(v) / ext * 50:.1f}%;'
+                       f'background:{"var(--pierde)" if v > 0 else "var(--gana)"}"></i></div>')
+    tabla = "".join(f'<tr><td><b>{n}</b>{"<br><small class=mut>muestra chica</small>" if k < 5 else ""}</td><td class="n">{k}</td><td>{barra(m)}</td><td class="n {"neg" if m > 0 else "pos"}"><b>{cf(m)}%</b></td>'
+                    f'<td class="n">{cf(md)}%</td><td class="n">{su * 100:.0f}%</td><td class="mut" style="font-size:12.5px">{mx["titulo"]} ({mx["dpct"]:+.0f}%)</td>'
+                    f'<td class="mut" style="font-size:12.5px">{mn["titulo"]} ({mn["dpct"]:+.0f}%)</td></tr>' for _, n, k, m, md, su, mx, mn in filas)
+    top = filas[0]
+    return f"""<h3>Qué mueve al riesgo país: reacción por tipo de evento, últimos {anios} años</h3>
+<p class="clave">Lo que más lo mueve es <b>{top[1].lower()}</b>: {cf(top[3])}% en promedio en las 5 ruedas siguientes ({top[2]} eventos; se movió en promedio {cf(top[0], False)}% para algún lado).</p>
+<div class="tabla"><table><tr><th>Tipo de evento</th><th class="n">Eventos</th><th style="min-width:120px"></th><th class="n">Reacción promedio</th><th class="n">Mediana</th><th class="n">Veces que subió</th><th>La peor</th><th>La mejor</th></tr>{tabla}</table></div>
+<details class="detalle"><summary>Ver los eventos de cada tipo</summary>{"".join(det)}</details>"""
+
+
 def seccion(d: dict | None = None, datos: dict | None = None) -> str:
     try:
         datos = datos or calcular(d)
@@ -266,7 +300,8 @@ Se puede superponer un mercado global para separar lo local de lo internacional.
 </div>
 <div id="rp-cats" class="chips" style="margin:12px 0 4px"></div>
 <div id="rp-graf" class="rp-graf"></div>
-<details class="detalle"><summary>Eventos del período y su reacción</summary><div class="tabla" id="rp-tabla"></div></details>
+{estudio(datos["eventos"])}
+<details class="detalle"><summary>Eventos del período del gráfico y su reacción</summary><div class="tabla" id="rp-tabla"></div></details>
 </div>
 <script type="application/json" id="rp-datos">{js}</script>
 {SCRIPT}
@@ -279,6 +314,8 @@ Eventos: lista curada en el repositorio, con la fecha en que el mercado lo pudo 
 
 
 ESTILOS = """
+.evb{height:10px;background:var(--line);border-radius:4px;position:relative}.evb:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--mut);opacity:.5}
+.evb i{position:absolute;top:0;bottom:0;border-radius:4px}
 .rp-graf{position:relative;background:var(--bg);border:1px solid var(--line);border-radius:12px;margin:8px 0;min-height:300px}
 .rp-graf svg{display:block}.rp-ev{cursor:pointer}
 .rp-tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12.5px;box-shadow:var(--sombra);min-width:150px}

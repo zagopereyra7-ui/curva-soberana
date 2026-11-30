@@ -82,6 +82,11 @@
    "titulo": "Fin del cepo cambiario"
   },
   {
+   "fecha": "2016-02-11",
+   "cat": "commodities",
+   "titulo": "El petróleo toca mínimos de 13 años"
+  },
+  {
    "fecha": "2016-04-19",
    "cat": "deuda",
    "titulo": "Vuelta a los mercados: emisión de US$ 16.500 M"
@@ -107,6 +112,16 @@
    "titulo": "Legislativas: gana Cambiemos"
   },
   {
+   "fecha": "2017-12-28",
+   "cat": "arg_medidas",
+   "titulo": "El Gobierno cambia las metas de inflación (28D)"
+  },
+  {
+   "fecha": "2018-05-04",
+   "cat": "arg_medidas",
+   "titulo": "El BCRA sube la tasa al 40%"
+  },
+  {
    "fecha": "2018-05-08",
    "cat": "deuda",
    "titulo": "Argentina pide asistencia al FMI"
@@ -117,14 +132,49 @@
    "titulo": "El FMI aprueba el stand-by de US$ 50.000 M"
   },
   {
+   "fecha": "2018-08-10",
+   "cat": "externo",
+   "titulo": "Crisis de la lira turca contagia a emergentes"
+  },
+  {
    "fecha": "2018-08-30",
    "cat": "arg_medidas",
    "titulo": "El BCRA sube la tasa al 60%"
   },
   {
+   "fecha": "2018-09-03",
+   "cat": "arg_medidas",
+   "titulo": "Déficit cero y retenciones a todas las exportaciones"
+  },
+  {
+   "fecha": "2018-09-26",
+   "cat": "deuda",
+   "titulo": "El FMI amplía el acuerdo a US$ 57.100 M"
+  },
+  {
    "fecha": "2018-10-28",
    "cat": "externo",
    "titulo": "Bolsonaro gana en Brasil"
+  },
+  {
+   "fecha": "2019-05-18",
+   "cat": "arg_politica",
+   "titulo": "Cristina anuncia la fórmula Fernández-Fernández"
+  },
+  {
+   "fecha": "2019-06-11",
+   "cat": "arg_politica",
+   "titulo": "Pichetto, compañero de fórmula de Macri"
+  },
+  {
+   "fecha": "2019-07-31",
+   "cat": "tasas",
+   "titulo": "La Fed baja la tasa por primera vez desde 2008"
+  },
+  {
+   "fecha": "2019-08-05",
+   "cat": "externo",
+   "titulo": "China deja caer el yuan: escala la guerra comercial"
   },
   {
    "fecha": "2019-08-11",
@@ -147,6 +197,11 @@
    "titulo": "Elecciones: gana Alberto Fernández"
   },
   {
+   "fecha": "2020-01-03",
+   "cat": "geopolitica",
+   "titulo": "EE.UU. mata a Soleimani: tensión con Irán"
+  },
+  {
    "fecha": "2020-03-11",
    "cat": "externo",
    "titulo": "La OMS declara la pandemia de COVID-19"
@@ -157,14 +212,29 @@
    "titulo": "La Fed baja la tasa a cero"
   },
   {
+   "fecha": "2020-04-17",
+   "cat": "deuda",
+   "titulo": "El Gobierno presenta la oferta de canje"
+  },
+  {
    "fecha": "2020-04-20",
    "cat": "commodities",
    "titulo": "El petróleo WTI cotiza negativo"
   },
   {
+   "fecha": "2020-08-04",
+   "cat": "deuda",
+   "titulo": "Acuerdo con los principales acreedores"
+  },
+  {
    "fecha": "2020-08-31",
    "cat": "deuda",
    "titulo": "Canje de deuda 2020: 99% de aceptación (nacen GD/AL)"
+  },
+  {
+   "fecha": "2020-09-15",
+   "cat": "arg_medidas",
+   "titulo": "Se endurece el cepo (percepción del 35%)"
   },
   {
    "fecha": "2020-11-03",
@@ -175,6 +245,11 @@
    "fecha": "2021-11-14",
    "cat": "arg_politica",
    "titulo": "Legislativas: pierde el Frente de Todos"
+  },
+  {
+   "fecha": "2022-01-28",
+   "cat": "deuda",
+   "titulo": "Entendimiento con el FMI para refinanciar el stand-by"
   },
   {
    "fecha": "2022-02-24",
@@ -197,9 +272,24 @@
    "titulo": "El Congreso aprueba el acuerdo con el FMI"
   },
   {
+   "fecha": "2022-06-15",
+   "cat": "tasas",
+   "titulo": "La Fed sube 75 pb, la mayor suba desde 1994"
+  },
+  {
    "fecha": "2022-07-02",
    "cat": "arg_politica",
    "titulo": "Renuncia el ministro Guzmán"
+  },
+  {
+   "fecha": "2022-07-28",
+   "cat": "arg_politica",
+   "titulo": "Massa, superministro de Economía"
+  },
+  {
+   "fecha": "2022-09-05",
+   "cat": "arg_medidas",
+   "titulo": "Dólar soja: tipo de cambio especial para el agro"
   },
   {
    "fecha": "2022-10-30",
@@ -212,6 +302,11 @@
    "titulo": "Quiebra de Silicon Valley Bank"
   },
   {
+   "fecha": "2023-07-26",
+   "cat": "tasas",
+   "titulo": "Última suba de la Fed (5,25%–5,50%)"
+  },
+  {
    "fecha": "2023-08-13",
    "cat": "arg_politica",
    "titulo": "PASO: Milei sale primero"
@@ -220,6 +315,11 @@
    "fecha": "2023-10-07",
    "cat": "geopolitica",
    "titulo": "Ataque de Hamás a Israel"
+  },
+  {
+   "fecha": "2023-10-22",
+   "cat": "arg_politica",
+   "titulo": "Primera vuelta: Massa sale primero"
   },
   {
    "fecha": "2023-11-19",
@@ -235,6 +335,11 @@
    "fecha": "2024-06-27",
    "cat": "arg_medidas",
    "titulo": "Se sanciona la Ley Bases"
+  },
+  {
+   "fecha": "2024-08-05",
+   "cat": "externo",
+   "titulo": "Desarme del carry trade en yenes: caída global"
   },
   {
    "fecha": "2024-09-18",
@@ -257,9 +362,19 @@
    "titulo": "Nuevo acuerdo con el FMI: bandas y fin del cepo a personas"
   },
   {
+   "fecha": "2025-06-13",
+   "cat": "geopolitica",
+   "titulo": "Israel ataca Irán"
+  },
+  {
    "fecha": "2025-09-07",
    "cat": "arg_politica",
    "titulo": "Elección bonaerense: pierde el oficialismo"
+  },
+  {
+   "fecha": "2025-09-17",
+   "cat": "tasas",
+   "titulo": "La Fed vuelve a bajar la tasa"
   },
   {
    "fecha": "2025-09-22",
