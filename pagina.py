@@ -46,6 +46,33 @@ SECCIONES = [("riesgo", "Riesgo país", "Riesgo soberano · 1"), ("dolares", "Cu
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
+/* ---- pulido visual ---- */
+main{max-width:1120px}
+.hero{padding:34px 0 4px}
+.hero h1{font-size:clamp(26px,3.6vw,34px);margin:0 0 6px}
+.intro{font-size:15.5px;margin:0 0 12px}
+.card{padding:10px 32px 26px;margin:22px 0;border-radius:18px}
+.card h2{font-size:clamp(19px,2.2vw,23px);letter-spacing:-.015em;line-height:1.25;margin:6px 0 6px}
+.card .lead{font-size:14.5px;color:var(--mut);max-width:720px;margin:0 0 16px}
+.card h3{font-size:15px;margin:28px 0 10px;letter-spacing:-.005em}
+.card p{max-width:820px}
+.clave{border-left:3px solid var(--acento);background:var(--hover);padding:10px 14px;border-radius:8px;font-size:14.5px;margin:10px 0 16px;max-width:none!important}
+.tabla{border:1px solid var(--line);border-radius:12px;padding:0 4px}
+.tabla table{margin:0}
+td,th{padding:8px 10px}
+tbody tr:hover td,table tr:hover td{background:var(--hover)}
+details.detalle{margin:14px 0 0}
+details.nota,details.nota[open]{margin:22px 0 0;padding:12px 0 0;border:none;border-top:1px dashed var(--line);border-radius:0;background:none;box-shadow:none}
+details.nota summary{font-size:12.5px;color:var(--mut);cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px}
+details.nota summary::-webkit-details-marker{display:none}
+details.nota summary::before{content:"i";display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--mut);font-size:10.5px;font-weight:700;font-style:italic}
+details.nota[open] summary{color:var(--fg)}
+details.nota p{font-size:12.5px;color:var(--mut);line-height:1.6;margin:8px 0;max-width:900px}
+.mapa{gap:12px;margin:18px 0 6px}
+.mapa a{padding:16px 18px}
+.mapa .tile small{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--acento);font-weight:600}
+.mapa .tile b{font-size:30px}
+@media (max-width:600px){.card{padding:6px 16px 18px}.mapa{grid-template-columns:1fr 1fr;gap:8px}.mapa a{padding:12px}.mapa .tile b{font-size:21px}.mapa .tile small{font-size:9.5px}.tile span{font-size:11px;line-height:1.35;display:block}.meta span{font-size:11.5px}}
 .concl{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px 8px;margin:16px 0 0;box-shadow:var(--sombra)}
 .concl-t{font-weight:700;font-size:16px;margin:0 0 8px}.concl-t span{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .ci{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
@@ -122,6 +149,38 @@ def partes(pagina: str) -> tuple[str, str, list[tuple[str, str]]]:
     return estilo, trozos[0], secciones
 
 
+LEADS = {
+    "riesgo": "EMBI desde 1999 con los hechos que lo movieron y cuánto reaccionó a cada uno. Se puede comparar con mercados globales.",
+    "dolares": "TIR contra duration por ley, con la curva ajustada. Por encima de su curva, el bono está barato contra sus vecinos.",
+    "riesgo2027": "Cuánto riesgo de no cobrar pone el mercado antes y después del cambio de gobierno. Dos mediciones que llegan a lo mismo.",
+    "dolar": "Dólar oficial que descuentan los bonos en pesos, contra el REM y el techo de la banda.",
+    "inflacion": "Inflación que descuenta la tasa fija contra los bonos CER, comparada con el REM.",
+    "carry": "Hasta qué dólar conviene la tasa fija y qué TAMAR espera el mercado.",
+    "simulador": "Elegí un bono, armá escenarios de pago o default y mirá cuánto ganás o perdés por año si lo tenés hasta que vence.",
+    "inflacion-vs": "Retorno total en pesos contra la inflación: dólar, tasas, CER y las 30 especies más operadas del día.",
+    "historia": "Serie diaria de cada indicador de la página; desde 2020 cuando hay precios públicos.",
+}
+
+
+def pulir(sid: str, t: str) -> str:
+    """Una tarjeta más limpia: subtítulo corto y todo lo metodológico (el subtítulo largo y las notas al pie que no están dentro
+    de un desplegable) en un único 'Cómo se calcula' plegado al final."""
+    notas = []
+    m = re.search(r'<p class="lead">(.*?)</p>', t, re.S)
+    if m and sid in LEADS:
+        notas.append(m.group(1))
+        t = t.replace(m.group(0), f'<p class="lead">{LEADS[sid]}</p>', 1)
+    partes = re.split(r"(<details.*?</details>|<script.*?</script>)", t, flags=re.S)
+    for i in range(0, len(partes), 2):
+        for p in re.findall(r'<p class="mut"[^>]*>.*?</p>', partes[i], re.S):
+            notas.append(re.sub(r'^<p class="mut"[^>]*>|</p>$', "", p))
+            partes[i] = partes[i].replace(p, "", 1)
+    t = "".join(partes)
+    if notas:
+        t += '<details class="nota"><summary>Cómo se calcula, fuentes y notas</summary>' + "".join(f"<p>{n}</p>" for n in notas) + "</details>"
+    return t
+
+
 def en_tarjetas(cuerpo: str) -> str:
     """Una tarjeta por cada <h2 id=...>; un <h2> sin id queda como subtítulo (h3) dentro de la tarjeta anterior."""
     cuerpo = re.sub(r"<h2>(.*?)</h2>", r"<h3>\1</h3>", cuerpo, flags=re.S)
@@ -131,7 +190,7 @@ def en_tarjetas(cuerpo: str) -> str:
     for t in trozos[1:]:
         sid = re.match(r'<h2 id="([^"]+)"', t).group(1)
         t = re.sub(r'<h2 id="[^"]+"', "<h2", t, count=1)
-        out += f'<section class="card" id="{sid}"><div class="eti">{etiquetas.get(sid, "")}</div>{t}</section>\n'
+        out += f'<section class="card" id="{sid}"><div class="eti">{etiquetas.get(sid, "")}</div>{pulir(sid, t)}</section>\n'
     return out
 
 
@@ -356,7 +415,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
     cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + riesgo2027 + dolar_mercado + inflacion + seccion_carry + simulador + comparacion + historia + ia_html)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
-    rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
+    rem_txt = f'REM {rem["edicion"]}' if rem else "sin REM"
     aviso = '<div class="aviso">Vista preliminar con precios de una rueda abierta: no es la versión publicada.</div>' if preliminar else ""
     nav = "".join(f'<a href="#{i}">{n}</a>' for i, n, _ in SECCIONES if i in hay)
     mapa = portada
@@ -379,9 +438,8 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
 <main>
 <div class="hero">
 <h1>Monitor de deuda soberana argentina</h1>
-<p class="intro">Qué descuentan hoy los precios de la deuda argentina: riesgo país y su historia, curva en dólares por ley, probabilidad de default
-antes y después del cambio de gobierno de {D.CAMBIO_GOBIERNO.year}, y dólar e inflación implícitos en pesos. Se recalcula solo cada rueda; cada número se puede rastrear hasta su fuente.</p>
-<div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if (preliminar or en_vivo) else "Cierre del " + cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
+<p class="intro">Qué descuentan hoy los precios de la deuda argentina. Se actualiza solo cada rueda.</p>
+<div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if (preliminar or en_vivo) else "Cierre del " + cierre}</span><span>data912 · BCRA · JP Morgan · {rem_txt}</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
 <!--SALUD--><div class="mapa">{mapa}</div>
 <a class="sim-cta" href="#simulador"><b>¿Gano o pierdo con un bono?</b><span>Simulador: escenarios de pago o default con sus condiciones y probabilidades →</span></a>
 {nota}

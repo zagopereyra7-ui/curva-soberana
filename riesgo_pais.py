@@ -266,7 +266,7 @@ Se puede superponer un mercado global para separar lo local de lo internacional.
 </div>
 <div id="rp-cats" class="chips" style="margin:12px 0 4px"></div>
 <div id="rp-graf" class="rp-graf"></div>
-<details class="detalle" open><summary>Eventos del período y su reacción</summary><div class="tabla" id="rp-tabla"></div></details>
+<details class="detalle"><summary>Eventos del período y su reacción</summary><div class="tabla" id="rp-tabla"></div></details>
 </div>
 <script type="application/json" id="rp-datos">{js}</script>
 {SCRIPT}

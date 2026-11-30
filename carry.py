@@ -94,7 +94,8 @@ def seccion(c: list[dict], tm: dict | None, a0: float) -> str:
         f'<td class="n">{_plata(x["equilibrio_mep"])}</td></tr>' for x in c)
     html = f"""<h2 id="carry">Carry en pesos y TAMAR</h2>
 <p class="lead">¿Hasta qué dólar conviene la tasa fija? Para cada LECAP/BONCAP, el dólar oficial al vencimiento con el que da lo mismo haber estado en pesos
-que en dólares (A3500 hoy {_plata(a0)}). Si queda por encima del techo de la banda, la tasa fija gana aunque el dólar toque el techo. {lectura}</p>
+que en dólares (A3500 hoy {_plata(a0)}). Si queda por encima del techo de la banda, la tasa fija gana aunque el dólar toque el techo.</p>
+{f'<p class="clave">{lectura}</p>' if lectura else ''}
 <div class="tabla"><table><tr><th>Título</th><th>Vence</th><th class="n">TEM</th><th class="n">Dólar de equilibrio</th><th class="n">Suba que aguanta</th>
 <th class="n">Techo de la banda</th><th class="n">Equilibrio vs techo</th><th class="n">Equilibrio en MEP</th></tr>{filas}</table></div>
 <p class="mut">Dólar de equilibrio = A3500 hoy × (1 + TIR)<sup>días/365</sup>. Techo de la banda: publicado por el BCRA hasta dic-2026 y proyectado después con la inflación
