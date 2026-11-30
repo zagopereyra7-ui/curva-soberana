@@ -119,3 +119,10 @@ por escenario y ponderado. Bonos en dólares: flujos hasta H + flujos restantes 
 CER con inflación supuesta; DL con A3500 interpolado. No contempla impuestos, comisiones, cambios de pendiente ni default antes de H.
 Además: la tabla de bonos en dólares muestra TIR cable (convención Bloomberg) y TIR MEP, y la vista preliminar rotula los
 precios en vivo con la fecha del día.
+
+### Simulador, versión "¿gano o pierdo al vencimiento?" (30/11/2026)
+Se elige un solo bono y se lo tiene hasta el vencimiento. Cada escenario (probabilidad, motivo opcional y solo los supuestos
+que el usuario agregue según el tipo de bono: dólar MEP u oficial al vencimiento, inflación, tasa de reinversión, probabilidad
+de default con fecha y recupero o quita) da lo que se cobra en total y su TIR, en dólares MEP o en pesos. Con default, se cobra
+todo hasta la fecha del default y después el recupero (dólares) o los pagos con quita (pesos). El total ponderado usa los pagos
+ponderados por probabilidad; también se muestra el umbral que separa ganar de perder (recupero mínimo o MEP máximo).

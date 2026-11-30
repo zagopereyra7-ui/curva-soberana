@@ -129,7 +129,7 @@ ESTILOS = """
 #sim .uni.pre input{padding-left:22px;padding-right:9px}
 #sim .uni.pre em{left:9px;right:auto}
 #sim textarea{resize:vertical;min-height:38px;font-size:13.5px}
-#sim .sup{display:grid;grid-template-columns:minmax(0,1fr) 132px 26px;gap:8px;align-items:center;font-size:13.5px}
+#sim .sup{display:grid;grid-template-columns:minmax(0,1fr) 156px 26px;gap:8px;align-items:center;font-size:13.5px}
 #sim .sup small{display:block;color:var(--mut);font-size:11.5px}
 #sim .sub{margin-left:8px;padding-left:10px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:6px}
 #sim .add{border-style:dashed;color:var(--mut)}
@@ -153,76 +153,89 @@ ESTILOS = """
 #sim .ver{border-left:4px solid var(--sim-g);padding:12px 14px;background:var(--hover);border-radius:8px;margin:12px 0;font-size:15px;line-height:1.5}
 #sim .ver:empty{display:none}
 #sim .pos{color:var(--sim-g)}#sim .neg{color:var(--sim-r)}
+#sim .ficha{display:flex;flex-wrap:wrap;gap:10px 26px;margin:12px 0 0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--hover)}
+#sim .ficha small{display:block;color:var(--mut);font-size:11.5px}
+#sim .ficha b{font-size:14.5px;font-weight:600}
+#sim #sim-bono{font-weight:600;max-width:100%}
+#sim .toggle{margin:0}
+#sim .res{display:flex;flex-direction:column;gap:8px}
+#sim .rf{display:grid;grid-template-columns:minmax(120px,1.1fr) 1.3fr minmax(170px,1.4fr);gap:14px;align-items:center;padding:12px 14px;border:1px solid var(--line);border-left:4px solid var(--c);border-radius:10px;background:var(--card)}
+#sim .rf small{display:block;color:var(--mut);font-size:12px;font-weight:400}
+#sim .rf-v b{font-size:17px}
+@media (max-width:640px){#sim .rf{grid-template-columns:1fr}#sim .rf .pista{order:3}}
+#sim .ver.malo{border-left-color:var(--sim-r)}
 #sim .aviso-p{color:#8a5a00;font-size:12.5px;min-height:1em}
 """
 
 SCRIPT = r"""<script>(()=>{
 const M=JSON.parse(document.getElementById('sim-datos').textContent), N=M.neutro;
-const A=M.activos.concat([{id:'_mep',nombre:'Dólar MEP quieto',tipo:'cash_usd',grupo:'Referencia'},{id:'_pesos',nombre:'Pesos a caución',tipo:'cash_pesos',grupo:'Referencia'}]);
-const byId=Object.fromEntries(A.map(a=>[a.id,a]));
+const A=M.activos, byId=Object.fromEntries(A.map(a=>[a.id,a]));
 const DIA=864e5, fd=s=>new Date(s+'T12:00:00'), T0=fd(M.hoy), a0=M.a3500;
 const COL=['#1f5fa8','#2f8a4e','#b45309','#7b3fa0','#0e8fa3'];
 const nf=(v,dd=1)=>(+v).toLocaleString('es-AR',{maximumFractionDigits:dd});
-const fmtP=v=>(v>=0?'+':'−')+nf(Math.abs(v)*100)+'%';
+const pc=v=>(v>=0?'+':'−')+nf(Math.abs(v)*100)+'%';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fF=s=>s.split('-').reverse().join('/');
-const meses=H=>(H-T0)/DIA/30.4375;
+const TIPO={usd:'Bono en dólares',pesos:'Tasa fija en pesos',cer:'Ajusta por inflación (CER)',dl:'Dollar linked'};
+const venc=a=>fd(a.flujos[a.flujos.length-1][0]);
+const meses=t=>(t-T0)/DIA/30.4375;
+const a3Mkt=t=>a0*Math.pow(1+N.dev/100,meses(t)), mepMkt=t=>a3Mkt(t)*(1+N.brecha/100);
+// supuestos: id, nombre, unidad, prefijo, tipos donde aplica, valor de mercado
 const VARS=[
- ['a3500','Dólar oficial (A3500)','','$',H=>Math.round(a0*Math.pow(1+N.dev/100,meses(H)))],
- ['mep','Dólar MEP','','$',H=>Math.round(a0*Math.pow(1+N.dev/100,meses(H))*(1+N.brecha/100))],
- ['infl','Inflación','% mes','',()=>N.infl],
- ['tem','Tasa en pesos (TEM)','% mes','',()=>N.tem],
- ['rp','Riesgo país','pb','',()=>Math.round(N.rp)],
- ['real','Tasa real de los CER','% año','',()=>N.real],
- ['dly','TIR de los dollar linked','% año','',()=>N.dly],
- ['pd','Probabilidad de default','%','',()=>30]];
+ ['mep','Dólar MEP al vencimiento','','$',['pesos','cer','dl','usd'],a=>Math.round(mepMkt(venc(a)))],
+ ['a3500','Dólar oficial (A3500) al vencimiento','','$',['dl'],a=>Math.round(a3Mkt(venc(a)))],
+ ['infl','Inflación promedio','% mes','',['cer'],()=>N.infl],
+ ['tem','Tasa para reinvertir lo que cobrás','% mes','',['pesos','cer','dl'],()=>N.tem],
+ ['pd','Probabilidad de default','%','',['usd','pesos','cer','dl'],()=>30]];
 const VN=Object.fromEntries(VARS.map(v=>[v[0],v]));
-const SUBDEF=[['recNY','Recupero ley NY','% capital',50],['recAR','Recupero ley arg.','% capital',40],['quita','Quita en pesos','%',0]];
-const EJ={
- dolar:()=>[{nombre:'Dólar tranquilo',prob:60,motivo:'',v:{a3500:Math.round(a0*1.15)}},{nombre:'Salto del dólar',prob:40,motivo:'',v:{a3500:Math.round(a0*1.6)}}],
- elec:()=>[{nombre:'Gana el oficialismo',prob:55,motivo:'Continúa el programa y baja el riesgo país.',v:{rp:550,a3500:Math.round(a0*1.18),infl:1.6}},
-           {nombre:'Gana la oposición',prob:45,motivo:'Transición con dudas sobre la deuda.',v:{rp:1300,a3500:Math.round(a0*1.7),infl:3,pd:25,recNY:50,recAR:40,quita:0}}],
- vacio:()=>[{nombre:'Escenario 1',prob:100,motivo:'',v:{}}]};
-const lecap=A.filter(a=>a.tipo==='pesos'&&/^[ST]\d/.test(a.id)).sort((x,y)=>x.vto<y.vto?1:-1)[0];
-let st={h:'2027-12-31',esc:EJ.dolar(),sel:[byId.GD30?'GD30':A[0].id,byId.AL30?'AL30':A[1].id,(lecap||A[2]).id]};
-try{const g=JSON.parse(localStorage.getItem('sim-v2')||'null');if(g&&Array.isArray(g.esc)&&g.esc.length)st={...st,...g,sel:(g.sel||st.sel).map((s,i)=>byId[s]?s:st.sel[i])}}catch(e){}
-const guardar=()=>{try{localStorage.setItem('sim-v2',JSON.stringify(st))}catch(e){}};
+let st={bono:byId.AL30?'AL30':A[0].id,monto:1000,mon:'usd',esc:null};
+const ejemplos=a=>({
+ base:[{nombre:'Paga todo',prob:100,motivo:'',v:{}}],
+ def:[{nombre:'Paga todo',prob:70,motivo:'',v:{}},{nombre:'Reestructuración',prob:30,motivo:'',v:{pd:100,fdef:'2028-01-09',rec:45,quita:30}}],
+ dolar:[{nombre:'Dólar tranquilo',prob:60,motivo:'',v:{mep:Math.round(M.mep*Math.pow(1.012,meses(venc(a))))}},{nombre:'Salto del dólar',prob:40,motivo:'',v:{mep:Math.round(M.mep*Math.pow(1.035,meses(venc(a))))}}]});
+try{const g=JSON.parse(localStorage.getItem('sim-v3')||'null');if(g&&byId[g.bono])st={...st,...g}}catch(e){}
+if(!st.esc)st.esc=ejemplos(byId[st.bono]).def;
+const guardar=()=>{try{localStorage.setItem('sim-v3',JSON.stringify(st))}catch(e){}};
+const bono=()=>byId[st.bono];
 
-function params(e,H){const v=e.v,m=meses(H);
-  const a3=v.a3500??(v.mep!=null?v.mep/(1+N.brecha/100):a0*Math.pow(1+N.dev/100,m));
-  return {a3500:a3,mepH:v.mep??a3*(1+N.brecha/100),infl:v.infl??N.infl,tem:v.tem??N.tem,real:v.real??N.real,dly:v.dly??N.dly,rp:v.rp??N.rp,
-    pd:Math.min(100,Math.max(0,v.pd??0))/100,recNY:v.recNY??50,recAR:v.recAR??40,quita:v.quita??0}}
-function ret(a,p,H,def){const dias=(H-T0)/DIA,mes=x=>x/30.4375,tem=p.tem/100;
-  if(a.tipo==='cash_usd')return 0;
-  if(a.tipo==='cash_pesos')return Math.pow(1+tem,mes(dias))*M.mep/p.mepH-1;
-  let v=0;
-  if(a.tipo==='usd'){const y=a.tir_mep/100+(p.rp-(M.embi||p.rp))/1e4;let res=0;
-    for(const [f,i,am] of a.flujos){const t=fd(f);if(t<=H)v+=i+am;else if(def)res+=am;else v+=(i+am)/Math.pow(1+y,(t-H)/DIA/365)}
-    if(def)v+=res*(a.ley==='NY'?p.recNY:p.recAR)/100;return v/a.precio-1}
-  const q=def?1-p.quita/100:1;
-  for(const [f,m] of a.flujos){const t=fd(f),dt=(t-T0)/DIA;let nom;
-    if(a.tipo==='pesos')nom=m;else if(a.tipo==='cer')nom=m*M.cer_hoy*Math.pow(1+p.infl/100,mes(Math.min(dt,dias)))/a.cer_base;
-    else nom=m*a0*Math.pow(p.a3500/a0,Math.min(dt,dias)/dias);
-    if(t<=H)v+=nom*Math.pow(1+tem,mes((H-t)/DIA));
-    else{const yrs=(t-H)/DIA/365;v+=nom*q/(a.tipo==='pesos'?Math.pow(1+tem,mes((t-H)/DIA)):Math.pow(1+(a.tipo==='cer'?p.real:p.dly)/100,yrs))}}
-  return v/a.precio*M.mep/p.mepH-1}
-function retEsc(a,e,H){const p=params(e,H),r0=ret(a,p,H,false);return p.pd>0?(1-p.pd)*r0+p.pd*ret(a,p,H,true):r0}
-function calcular(){const H=fd(st.h);if(H<=T0)return[];const tot=st.esc.reduce((s,e)=>s+(+e.prob||0),0)||1,an=(H-T0)/DIA/365;
-  return A.map(a=>{const rs=st.esc.map(e=>retEsc(a,e,H));if(rs.some(x=>!isFinite(x)))return null;
-    const esp=rs.reduce((s,x,i)=>s+x*(+st.esc[i].prob||0)/tot,0);return {a,rs,esp,anual:Math.pow(1+esp,1/an)-1,peor:Math.min(...rs)}}).filter(Boolean)}
+function pagos(a,e,def,k){ // pagos que cobrás (fecha, monto) en la moneda de medida k, y lo que pagás hoy
+  const v=e.v,V=venc(a),fdef=fd(v.fdef||'2028-01-09'),mepV=v.mep??mepMkt(V),tem=(v.tem??N.tem)/100;
+  const mepEn=t=>M.mep*Math.pow(mepV/M.mep,Math.max(0,(t-T0)/(V-T0)));
+  if(a.tipo==='usd'){const out=[];let res=0;
+    for(const [f,i,am] of a.flujos){const t=fd(f);if(!def||t<fdef)out.push([t,i+am]);else res+=am}
+    if(def&&res>0)out.push([fdef<T0?T0:fdef,res*(v.rec??(a.ley==='NY'?50:40))/100]);
+    return k==='usd'?{f:out,p:a.precio}:{f:out.map(([t,m])=>[t,m*mepEn(t)]),p:a.precio*M.mep}}
+  let c=0;const a3V=v.a3500??(v.mep!=null?v.mep/(1+N.brecha/100):a3Mkt(V)),infl=(v.infl??N.infl)/100;
+  for(const [f,m] of a.flujos){const t=fd(f);
+    let nom=a.tipo==='pesos'?m:a.tipo==='cer'?m*M.cer_hoy*Math.pow(1+infl,meses(t))/a.cer_base:m*a0*Math.pow(a3V/a0,(t-T0)/(V-T0));
+    if(def&&t>=fdef)nom*=1-(v.quita??30)/100;
+    c+=nom*Math.pow(1+tem,(V-t)/DIA/30.4375)}
+  return k==='ars'?{f:[[V,c]],p:a.precio}:{f:[[V,c/mepV]],p:a.precio/M.mep}}
+function tir(f,p){let lo=-.99,hi=10;for(let n=0;n<200;n++){const y=(lo+hi)/2,vp=f.reduce((s,[t,m])=>s+m/Math.pow(1+y,Math.max(0,(t-T0)/DIA/365)),0);if(vp>p)lo=y;else hi=y}return (lo+hi)/2}
+function resEsc(a,e,k){const pd=Math.min(100,Math.max(0,e.v.pd??0))/100,x0=pagos(a,e,false,k);
+  let f=x0.f.map(([t,m])=>[t,m*(1-pd)]);if(pd)f=f.concat(pagos(a,e,true,k).f.map(([t,m])=>[t,m*pd]));
+  const tot=f.reduce((s,[,m])=>s+m,0);return {r:tot/x0.p-1,anual:tir(f,x0.p),f,p:x0.p}}
 
-function inp(val,uni,pre,extra){return `<span class="uni ${pre?'pre':''}"><input type="number" step="any" inputmode="decimal" ${extra} value="${val}">${(pre||uni)?`<em>${pre||uni}</em>`:''}</span>`}
+function inp(val,uni,pre,extra,tipo='number'){return `<span class="uni ${pre?'pre':''}"><input type="${tipo}" ${tipo==='number'?'step="any" inputmode="decimal"':''} ${extra} value="${val}">${(pre||uni)?`<em>${pre||uni}</em>`:''}</span>`}
 function barraProb(){const tot=st.esc.reduce((s,x)=>s+(+x.prob||0),0);
   document.getElementById('sim-pb').innerHTML=st.esc.map((x,k)=>`<span style="width:${tot?(+x.prob||0)/tot*100:0}%;background:${COL[k%5]}" title="${esc(x.nombre)}: ${nf(+x.prob||0)}%"></span>`).join('');
   document.getElementById('sim-pw').textContent=Math.abs(tot-100)>0.01?`Las probabilidades suman ${nf(tot)}%: se reescalan a 100%.`:''}
-function escenarios(){const H=fd(st.h);barraProb();
+function cabecera(){const a=bono(),V=venc(a),anios=(V-T0)/DIA/365;
+  document.getElementById('sim-ficha').innerHTML=[['Tipo',TIPO[a.tipo]+(a.ley?` · ley ${a.ley==='NY'?'Nueva York':'argentina'}`:'')],['Precio hoy',(a.tipo==='usd'?'US$ ':'$ ')+nf(a.precio,2)+' por 100'],
+    ['Vence',fF(a.flujos[a.flujos.length-1][0])+` (${nf(anios,1)} años)`],['TIR hoy',a.tipo==='usd'?nf(a.tir_mep,1)+'% en MEP':nf(a.tir,1)+'%'+(a.tipo==='cer'?' + CER':a.tipo==='dl'?' + dólar':'')],
+    ['Pagos que quedan',a.flujos.length]].map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join('');
+  document.getElementById('sim-ej').innerHTML='<span class="mut">Empezar con:</span>'+[['def','Riesgo de default'],['dolar','Dos precios del dólar'],['base','Paga todo']].map(([k,n])=>`<button type="button" class="chip" data-ej="${k}">${n}</button>`).join('')}
+function escenarios(){const a=bono();barraProb();
   document.getElementById('sim-esc').innerHTML=st.esc.map((e,j)=>{
-    const usados=Object.keys(e.v).filter(k=>VN[k]);
+    const usados=Object.keys(e.v).filter(k=>VN[k]&&VN[k][4].includes(a.tipo));
     const filas=usados.map(k=>{const [id,n,u,pre]=VN[k];
       let h=`<div class="sup"><span>${n}</span>${inp(e.v[k],u,pre,`data-j="${j}" data-v="${k}" aria-label="${n}"`)}<button type="button" class="x" data-j="${j}" data-del="${k}" aria-label="Quitar ${n}">×</button></div>`;
-      if(k==='pd')h+=`<div class="sub"><small class="mut">Si hay default:</small>`+SUBDEF.map(([sid,sn,su,sd])=>`<div class="sup"><span>${sn}</span>${inp(e.v[sid]??sd,su,'',`data-j="${j}" data-v="${sid}" aria-label="${sn}"`)}<span></span></div>`).join('')+'</div>';
+      if(k==='pd'){h+=`<div class="sub"><small class="mut">Si hay default:</small>
+        <div class="sup"><span>A partir de</span>${inp(e.v.fdef||'2028-01-09','','',`data-j="${j}" data-v="fdef" data-txt="1" aria-label="Fecha del default"`,'date')}<span></span></div>`+
+        (a.tipo==='usd'?`<div class="sup"><span>Recupero</span>${inp(e.v.rec??(a.ley==='NY'?50:40),'%','',`data-j="${j}" data-v="rec" aria-label="Recupero"`)}<span></span></div>`
+                       :`<div class="sup"><span>Quita</span>${inp(e.v.quita??30,'%','',`data-j="${j}" data-v="quita" aria-label="Quita"`)}<span></span></div>`)+'</div>'}
       return h}).join('');
-    const libres=VARS.filter(v=>!usados.includes(v[0]));
+    const libres=VARS.filter(v=>v[4].includes(a.tipo)&&!usados.includes(v[0]));
     return `<div class="ec" style="--c:${COL[j%5]}">
       <div class="ec-top"><input type="text" value="${esc(e.nombre)}" data-j="${j}" data-f="nombre" aria-label="Nombre del escenario">${st.esc.length>1?`<button type="button" class="x" data-quitar="${j}" aria-label="Quitar escenario">×</button>`:''}</div>
       <div class="prob"><input type="range" min="0" max="100" step="1" value="${+e.prob||0}" data-j="${j}" data-f="prob" aria-label="Probabilidad">${inp(e.prob,'%','',`data-j="${j}" data-f="prob" min="0" max="100" aria-label="Probabilidad"`)}</div>
@@ -230,75 +243,90 @@ function escenarios(){const H=fd(st.h);barraProb();
       ${filas}
       ${libres.length?`<select class="add" data-j="${j}" data-add="1" aria-label="Agregar supuesto"><option value="">+ Agregar supuesto…</option>${libres.map(v=>`<option value="${v[0]}">${v[1]}</option>`).join('')}</select>`:''}
     </div>`}).join('')+(st.esc.length<5?'<button type="button" class="nuevo" id="sim-nuevo">+ Agregar escenario</button>':'');
-  document.getElementById('sim-merc').innerHTML='Lo que no definas sale de lo que descuenta hoy el mercado: '+[
-    ['A3500 al '+fF(st.h),'$ '+nf(VN.a3500[4](H),0)],['MEP','$ '+nf(VN.mep[4](H),0)],['inflación',nf(N.infl,2)+'% mes'],['TEM pesos',nf(N.tem,2)+'%'],
-    ['riesgo país',nf(N.rp,0)+' pb'],['real CER',nf(N.real,1)+'%'],['TIR DL',nf(N.dly,1)+'%']].map(([k,v])=>`${k} <b>${v}</b>`).join(' · ')+'. Sin default, salvo que lo agregues.'}
-function selector(i){return `<select data-sel="${i}" aria-label="Instrumento ${i+1}">`+[...new Set(A.map(a=>a.grupo))].map(g=>`<optgroup label="${esc(g)}">`+A.filter(a=>a.grupo===g).map(a=>`<option value="${a.id}" ${a.id===st.sel[i]?'selected':''}>${esc(a.nombre)}${a.vto?' · '+fF(a.vto):''}</option>`).join('')+'</optgroup>').join('')+'</select>'}
-function resultados(){const R=calcular(),por=Object.fromEntries(R.map(x=>[x.a.id,x]));
-  const el=st.sel.map(s=>por[s]).filter(Boolean),ext=Math.max(.05,...el.flatMap(x=>x.rs.map(Math.abs)));
-  const mejor=el.reduce((b,x)=>!b||x.esp>b.esp?x:b,null);
-  document.getElementById('sim-cards').innerHTML=st.sel.map((s,i)=>{const x=por[s];
-    if(!x)return `<div class="rc">${selector(i)}<p class="s">Sin datos para este horizonte.</p></div>`;
-    return `<div class="rc ${x===mejor&&el.length>1?'mejor':''}">${selector(i)}<div class="big ${x.esp>=0?'pos':'neg'}">${fmtP(x.esp)}</div>
-    <div class="s">esperado en dólares MEP · ${fmtP(x.anual)} anual</div>
-    <div class="barras">${x.rs.map((v,j)=>`<div><b title="${esc(st.esc[j].nombre)}">${esc(st.esc[j].nombre)}</b><span class="pista"><i style="left:${v<0?50-Math.abs(v)/ext*50:50}%;width:${Math.abs(v)/ext*50}%;background:${v<0?'var(--sim-r)':'var(--sim-g)'}"></i></span><span class="${v>=0?'pos':'neg'}">${fmtP(v)}</span></div>`).join('')}</div></div>`}).join('');
-  const v=document.getElementById('sim-ver');
-  if(mejor&&el.length>1){const resto=el.filter(x=>x!==mejor).sort((a,b)=>b.esp-a.esp);
-    v.innerHTML=`Con tus supuestos conviene <b>${esc(mejor.a.nombre)}</b>: ${fmtP(mejor.esp)} esperado en dólares MEP al ${fF(st.h)}, contra ${resto.map(x=>`${fmtP(x.esp)} de ${esc(x.a.nombre)}`).join(' y ')}. `+
-      `En su peor escenario ${mejor.peor<0?'pierde':'gana'} ${nf(Math.abs(mejor.peor)*100)}%.`}else v.innerHTML='';
-  const orden=[...R].sort((x,y)=>y.esp-x.esp);
-  document.getElementById('sim-rank').innerHTML='<tr><th>Instrumento</th><th>Tipo</th><th class="n">Esperado</th><th class="n">Anual</th>'+st.esc.map(e=>`<th class="n">${esc(e.nombre)}</th>`).join('')+'</tr>'+
-    orden.map(x=>`<tr><td><b>${esc(x.a.nombre)}</b></td><td>${esc(x.a.grupo)}</td><td class="n ${x.esp>=0?'pos':'neg'}"><b>${fmtP(x.esp)}</b></td><td class="n">${fmtP(x.anual)}</td>`+x.rs.map(r=>`<td class="n ${r>=0?'pos':'neg'}">${fmtP(r)}</td>`).join('')+'</tr>').join('')}
-function todo(){escenarios();resultados()}
+  const V=venc(a),m=[];
+  if(a.tipo!=='usd'||st.mon==='ars')m.push(['dólar MEP al '+fF(a.flujos[a.flujos.length-1][0]),'$ '+nf(mepMkt(V),0)]);
+  if(a.tipo==='cer')m.push(['inflación',nf(N.infl,2)+'% por mes']);
+  if(a.tipo==='dl')m.push(['A3500 al vencimiento','$ '+nf(a3Mkt(V),0)]);
+  if(a.tipo!=='usd')m.push(['reinversión',nf(N.tem,2)+'% por mes']);
+  document.getElementById('sim-merc').innerHTML=a.tipo==='usd'&&st.mon==='usd'?'Comprado con dólares MEP y cobrado en dólares, al vencimiento solo importa si paga: agregá una probabilidad de default para ver qué pasa si no.':
+    'Lo que no definas sale de lo que descuenta hoy el mercado: '+m.map(([k,v])=>`${k} <b>${v}</b>`).join(' · ')+'. Sin default, salvo que lo agregues.'}
+function resultados(){const a=bono(),k=st.mon,V=venc(a),anios=(V-T0)/DIA/365,mon=k==='usd'?'US$':'$';
+  const monto=+st.monto||0,tot=st.esc.reduce((s,e)=>s+(+e.prob||0),0)||1;
+  const R=st.esc.map(e=>resEsc(a,e,k)),rs=R.map(x=>x.r);
+  const esp=rs.reduce((s,x,i)=>s+x*(+st.esc[i].prob||0)/tot,0),espA=tir(R.flatMap((x,i)=>x.f.map(([t,m])=>[t,m*(+st.esc[i].prob||0)/tot])),R[0].p),pPerder=rs.reduce((s,x,i)=>s+(x<0?(+st.esc[i].prob||0)/tot:0),0);
+  const ext=Math.max(.05,...rs.map(Math.abs)),plata=v=>mon+' '+nf(Math.round(v),0);
+  document.getElementById('sim-monto').nextElementSibling.textContent=mon;
+  document.getElementById('sim-res').innerHTML=st.esc.map((e,j)=>{const r=rs[j],g=monto*r;
+    return `<div class="rf" style="--c:${COL[j%5]}"><div class="rf-n"><b>${esc(e.nombre)}</b><small>${nf(+e.prob||0)}%${e.motivo?' · '+esc(e.motivo):''}</small></div>
+    <div class="pista"><i style="left:${r<0?50-Math.abs(r)/ext*50:50}%;width:${Math.abs(r)/ext*50}%;background:${r<0?'var(--sim-r)':'var(--sim-g)'}"></i></div>
+    <div class="rf-v ${r>=0?'pos':'neg'}"><b>${r>=0?'Ganás':'Perdés'} ${plata(Math.abs(g))}</b><small>${pc(r)} total · ${pc(R[j].anual)} anual (TIR) · cobrás en total ${plata(monto*(1+r))}</small></div></div>`}).join('');
+  const t=document.getElementById('sim-tot');
+  t.className='ver '+(esp>=0?'':'malo');
+  t.innerHTML=`Poniendo ${plata(monto)} hoy en <b>${esc(a.nombre)}</b> hasta que vence (${fF(a.flujos[a.flujos.length-1][0])}), con tus probabilidades `+
+   `<b class="${esp>=0?'pos':'neg'}">${esp>=0?'ganás':'perdés'} ${plata(Math.abs(monto*esp))} (${pc(esp)} total, ${pc(espA)} anual)</b> en promedio, medido en ${k==='usd'?'dólares MEP':'pesos'}. `+
+   (st.esc.length>1?`Probabilidad de terminar perdiendo: <b>${nf(pPerder*100,0)}%</b>.`:'')+equilibrio(a,k)}
+function equilibrio(a,k){ // el umbral que separa ganar de perder
+  if(a.tipo==='usd'){if(k!=='usd')return '';let c=0,res=0;const fdef=fd('2028-01-09');
+    for(const [f,i,am] of a.flujos){if(fd(f)<fdef)c+=i+am;else res+=am}
+    const be=(a.precio-c)/res*100;return res>0?` <span class="mut">Con un default desde el 09/01/2028, no perdés si el recupero es de al menos <b>${nf(Math.max(0,be),0)}%</b> del capital.</span>`:''}
+  if(k!=='usd')return '';if(a.tipo==='dl')return ` <span class="mut">Paga el dólar oficial: te cubre de una devaluación; en dólares MEP solo perdés si se abre la brecha (si ponés solo el MEP, el oficial lo acompaña con la brecha de hoy).</span>`;const x=pagos(a,{v:{}},false,'ars'),be=x.f[0][1]/x.p*M.mep;
+  return ` <span class="mut">Sin default${a.tipo==='cer'?' y con la inflación de mercado':''}, ganás en dólares mientras el MEP al vencimiento quede por debajo de <b>$ ${nf(be,0)}</b> (hoy $ ${nf(M.mep,0)}).</span>`}
+function todo(){cabecera();escenarios();resultados()}
 const raiz=document.getElementById('sim');
-raiz.addEventListener('input',ev=>{const t=ev.target,j=t.dataset.j;if(j==null||t.dataset.add)return;const e=st.esc[+j];
+raiz.addEventListener('input',ev=>{const t=ev.target;
+  if(t.id==='sim-monto'){st.monto=+t.value||0;guardar();resultados();return}
+  const j=t.dataset.j;if(j==null||t.dataset.add)return;const e=st.esc[+j];
   if(t.dataset.f){e[t.dataset.f]=t.dataset.f==='prob'?Math.max(0,Math.min(100,+t.value||0)):t.value;
     if(t.dataset.f==='prob'){raiz.querySelectorAll(`[data-j="${j}"][data-f="prob"]`).forEach(o=>{if(o!==t)o.value=e.prob});barraProb()}}
-  else if(t.dataset.v){if(t.value!=='')e.v[t.dataset.v]=+t.value}
+  else if(t.dataset.v){if(t.value!=='')e.v[t.dataset.v]=t.dataset.txt?t.value:+t.value}
   guardar();if(t.dataset.f!=='motivo')resultados()});
 raiz.addEventListener('change',ev=>{const t=ev.target;
-  if(t.dataset.add&&t.value){const e=st.esc[+t.dataset.j],k=t.value;e.v[k]=+(+VN[k][4](fd(st.h))).toFixed(2);if(k==='pd')SUBDEF.forEach(([s,,,d])=>{if(e.v[s]==null)e.v[s]=d});guardar();todo()}
-  else if(t.dataset.sel!=null){st.sel[+t.dataset.sel]=t.value;guardar();resultados()}});
+  if(t.id==='sim-bono'){st.bono=t.value;guardar();todo();return}
+  if(t.dataset.add&&t.value){const e=st.esc[+t.dataset.j],k=t.value;e.v[k]=+(+VN[k][5](bono())).toFixed(2);if(k==='pd')e.v.fdef??='2028-01-09';guardar();escenarios();resultados()}});
 raiz.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;
+  if(b.dataset.mon){st.mon=b.dataset.mon;raiz.querySelectorAll('[data-mon]').forEach(x=>x.classList.toggle('on',x===b));guardar();escenarios();resultados();return}
   if(b.dataset.quitar!=null)st.esc.splice(+b.dataset.quitar,1);
-  else if(b.dataset.del!=null){const e=st.esc[+b.dataset.j];delete e.v[b.dataset.del];if(b.dataset.del==='pd')SUBDEF.forEach(([s])=>delete e.v[s])}
+  else if(b.dataset.del!=null){const e=st.esc[+b.dataset.j];delete e.v[b.dataset.del];if(b.dataset.del==='pd')['fdef','rec','quita'].forEach(s=>delete e.v[s])}
   else if(b.id==='sim-nuevo')st.esc.push({nombre:'Escenario '+(st.esc.length+1),prob:0,motivo:'',v:{}});
-  else if(b.dataset.ej)st.esc=EJ[b.dataset.ej]();
-  else return;guardar();todo()});
-const hIn=document.getElementById('sim-h');hIn.value=st.h;hIn.min=M.hoy;hIn.addEventListener('change',()=>{if(hIn.value>M.hoy){st.h=hIn.value;guardar();todo()}});
+  else if(b.dataset.ej)st.esc=ejemplos(bono())[b.dataset.ej];
+  else return;guardar();escenarios();resultados()});
+const sel=document.getElementById('sim-bono');
+sel.innerHTML=Object.keys(TIPO).map(tp=>`<optgroup label="${TIPO[tp]}">`+A.filter(a=>a.tipo===tp).map(a=>`<option value="${a.id}">${a.nombre} · vence ${fF(a.vto)}</option>`).join('')+'</optgroup>').join('');
+sel.value=st.bono;document.getElementById('sim-monto').value=st.monto;
+raiz.querySelectorAll('[data-mon]').forEach(x=>x.classList.toggle('on',x.dataset.mon===st.mon));
 todo();
 })()</script>"""
 
 
 def seccion(datos: dict) -> str:
-    mep = f'{datos["mep"]:,.2f}'.replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"""<h2 id="simulador">Simulador: ¿qué conviene con tus supuestos?</h2>
+    return f"""<h2 id="simulador">Simulador: ¿gano o pierdo si lo tengo hasta que vence?</h2>
 <div id="sim">
-<p class="lead">Armá tus escenarios con lo que te importe (puede ser solo un precio del dólar, o dos), dales probabilidad y, si querés, un motivo.
-Lo que no definas sale de lo que hoy descuenta el mercado. El resultado es el retorno en dólares MEP de cada instrumento comprado hoy.</p>
-<div class="paso"><i>1</i>Horizonte y punto de partida</div>
-<div class="fila-h"><label>Hasta el <input type="date" id="sim-h"></label>
-<span class="mut">Empezar con:</span><button type="button" class="chip" data-ej="dolar">Dos precios del dólar</button>
-<button type="button" class="chip" data-ej="elec">Elecciones 2027 con riesgo de default</button><button type="button" class="chip" data-ej="vacio">En blanco</button></div>
+<p class="lead">Elegí un bono, armá escenarios con los supuestos que te importen (un precio del dólar, inflación, un default con su recupero…)
+y dales probabilidad. Te dice cuánto ganás o perdés en cada uno si lo comprás hoy y lo tenés hasta el final. Lo que no definas sale de lo que
+hoy descuenta el mercado.</p>
+<div class="paso"><i>1</i>El bono</div>
+<div class="fila-h"><select id="sim-bono" aria-label="Bono"></select>
+<label>Invierto <span class="uni pre" style="display:inline-flex;width:150px"><input type="number" id="sim-monto" min="0" step="100" inputmode="decimal"><em>$</em></span></label>
+<div class="toggle" role="group" aria-label="Medir en"><button type="button" data-mon="usd">En dólares MEP</button><button type="button" data-mon="ars">En pesos</button></div></div>
+<div class="ficha" id="sim-ficha"></div>
 <div class="paso"><i>2</i>Tus escenarios</div>
+<div class="fila-h" id="sim-ej"></div>
 <div class="probbar" id="sim-pb" aria-hidden="true"></div><div class="aviso-p" id="sim-pw"></div>
 <div class="esc" id="sim-esc"></div>
 <p class="mercado" id="sim-merc"></p>
-<div class="paso"><i>3</i>Compará hasta tres instrumentos</div>
-<div class="cards" id="sim-cards"></div>
-<div class="ver" id="sim-ver"></div>
-<details class="detalle"><summary>Ranking de todos los instrumentos con estos supuestos</summary>
-<div class="tabla"><table id="sim-rank"></table></div></details>
-<details class="detalle"><summary>Cómo se calcula y qué no contempla</summary>
+<div class="paso"><i>3</i>Al vencimiento</div>
+<div class="res" id="sim-res"></div>
+<div class="ver" id="sim-tot"></div>
+<details class="detalle"><summary>Cómo se calcula</summary>
 <ul class="mut">
-<li><b>Bonos en dólares</b>: cupones y amortizaciones hasta el horizonte (sin reinvertir); el resto se valúa a su TIR MEP de hoy más el cambio del
-riesgo país (cada bono mantiene su distancia a la curva). Con probabilidad de default p: (1 − p) × resultado sin default + p × resultado con default,
-donde el bono vale el recupero sobre su capital residual según su ley. Lo que vence antes del horizonte se cobra.</li>
-<li><b>Tasa fija en pesos</b>: lo cobrado antes del horizonte se reinvierte a la TEM; lo posterior se descuenta a esa TEM. <b>CER</b>: el coeficiente crece con la
-inflación supuesta y lo posterior se descuenta a la tasa real. <b>Dollar linked</b>: A3500 interpolado hasta el horizonte. La quita en pesos aplica a los flujos posteriores, solo en default.</li>
-<li>Pesos a dólares con el MEP de hoy ($ {mep}) y el del horizonte (si no lo definís: A3500 × brecha de hoy). Valores de mercado: dólar con la devaluación
-mensual implícita a 3 meses, inflación breakeven a 3 meses, medianas de TEM, tasa real CER y TIR DL de hoy, EMBI de hoy.</li>
-<li>No contempla comisiones, impuestos, liquidez para vender, cambios de pendiente de la curva, rezago del CER, TAMAR ni duales.</li>
+<li>Comprás hoy al precio de mercado y cobrás todos los pagos hasta el vencimiento. "Total" es la suma de lo que cobrás contra lo que pagaste; "anual" es la TIR
+de esos pagos (sin default coincide con la TIR de hoy). En los bonos en pesos, lo cobrado antes del final se reinvierte a la tasa supuesta.</li>
+<li>Con probabilidad de default p, el escenario es (1 − p) × lo que pasa si paga + p × lo que pasa si no paga. Si no paga, cobrás todo hasta la fecha
+del default y después: en dólares, el recupero sobre el capital que quedaba; en pesos, los pagos con la quita.</li>
+<li>CER: el capital crece con la inflación supuesta. Dollar linked: paga el A3500 del vencimiento. El resultado en dólares usa el MEP de hoy
+y el del vencimiento; en pesos, para los bonos en dólares, se pasa al MEP del vencimiento.</li>
+<li>Valores de mercado si no los definís: dólar con la devaluación mensual implícita a 3 meses y la brecha de hoy (en plazos largos es solo una referencia),
+inflación breakeven a 3 meses, tasa de LECAP de hoy. No contempla comisiones ni impuestos.</li>
 </ul></details>
 </div>
 <script type="application/json" id="sim-datos">{json.dumps(datos, ensure_ascii=False)}</script>{SCRIPT}"""
