@@ -181,7 +181,7 @@ def calcular(d: dict, ust_par: list | None, cambio: date) -> dict | None:
     a = cambio.year
     fechas = [cambio, date(a + 3, 1, 1), date(a + 6, 1, 1), date(a + 10, 1, 1), date(a + 40, 1, 1)]
     cortes = [(x - liq).days / 365 for x in fechas]
-    nombres = [f"Hasta el cambio de gobierno ({cambio:%m/%Y})", f"{a + 1}–{a + 2}", f"{a + 3}–{a + 5}", f"{a + 6}–{a + 9}", f"{a + 10} en adelante"]
+    nombres = [f"Gobierno actual (hasta el {cambio:%d/%m/%Y})", f"{a + 1}–{a + 2}", f"{a + 3}–{a + 5}", f"{a + 6}–{a + 9}", f"{a + 10} en adelante"]
     curvas = {ley: bootstrap([b for b in bonos if b["ley"] == ley], cero, cortes) for ley, _, _ in LEYES}
     return {"bonos": bonos, "curvas": curvas, "cortes": cortes, "nombres": nombres, "cambio": cambio, "liq": liq}
 
@@ -274,7 +274,7 @@ def seccion(r: dict | None, salto_html: str, forward: str | None) -> str:
 <p class="lead">Los bonos que cobran todo antes del {cambio:%d/%m/%Y} rinden mucho menos que los que dependen del gobierno siguiente. Dos formas de medirlo que
 llegan a lo mismo: el mercado pone el riesgo de no cobrar <b>después</b> de {anio}.</p>
 <div class="rp27-k">
-<div><small>Default por año hasta el cambio de gobierno</small><b>{_pct(s["antes"])}</b><span>implícito en ley argentina (AO27)</span></div>
+<div><small>Default por año con el gobierno actual (hasta el {cambio:%d/%m/%Y})</small><b>{_pct(s["antes"])}</b><span>implícito en el precio del AO27, ley argentina</span></div>
 <div><small>Default por año en {s["tramo"]}</small><b>{_pct(s["despues"])}</b><span>ley argentina · ley Nueva York {_pct(s["despues_ny"])}</span></div>
 <div><small>Default por año en {s["tramo_largo"]}</small><b>{_pct(s["largo"])}</b><span>ley argentina · ley Nueva York {_pct(s["largo_ny"])}</span></div>
 {k3}</div>

@@ -171,7 +171,7 @@ def conclusion(d: dict, rp: dict | None, k: dict, di: dict | None, vals: dict) -
         items.append(("Riesgo país", f'<b>{mil(hoy)} pb</b> ({mil(dpb, True)} en la rueda, {mil(hoy - s[-6][1], True)} en la semana){rango}.'))
     if di:
         r = DI.resumen(di)
-        t = (f'El mercado pone <b>{DI._pct(r["antes"])}</b> de default por año hasta el cambio de gobierno y <b>{DI._pct(r["despues"])}</b> en {r["tramo"]} '
+        t = (f'El mercado pone <b>{DI._pct(r["antes"])}</b> de default por año mientras gobierna el oficialismo (hasta el {D.CAMBIO_GOBIERNO:%d/%m/%Y}) y <b>{DI._pct(r["despues"])}</b> en {r["tramo"]} '
              f'(ley argentina; Nueva York {DI._pct(r["despues_ny"])})')
         items.append(("Riesgo 2027", t + (f'. Forward de los Bonares después de {D.CAMBIO_GOBIERNO.year}: <b>{k["forward"]}</b>.' if k.get("forward") else ".")))
     if vals.get("prima_ley") is not None:
@@ -343,7 +343,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     if di:
         rs = DI.resumen(di)
         tiles.insert(1, ("riesgo2027", f"Default por año en {rs['tramo']}", DI._pct(rs["despues"]),
-                         f'implícito, ley arg. · hasta el cambio de gobierno {DI._pct(rs["antes"])}'))
+                         f'implícito, ley arg. · con el gobierno actual {DI._pct(rs["antes"])}'))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
     cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + riesgo2027 + dolar_mercado + inflacion + simulador + comparacion + historia + ia_html)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
