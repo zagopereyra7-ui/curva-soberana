@@ -107,3 +107,14 @@ sobreajustan (Svensson tiene 6 parámetros).
   los números de la página; EMBI, A3500 y caución se completan hacia atrás desde el 02/11/2026 con su fuente.
 - **Sin fechas fijas.** La sección de riesgo político usa la próxima asunción presidencial (10/12 cada 4 años) y
   arma los nombres de los bonos de la lista; el comparador toma el BONCER con cupón vigente más corto.
+
+## Simulador de escenarios (30/11/2026)
+
+docs/simulador.html (simulador.py). El usuario define hasta 5 escenarios con probabilidad y, en cada uno: inflación mensual,
+A3500 y brecha MEP en el horizonte, TEM en pesos, tasa real CER, TIR dollar linked, riesgo país y, si hay default, recupero
+por ley y quita en pesos. Para cada instrumento calcula el retorno total en dólares MEP de hoy al horizonte (hold, valuando en H)
+por escenario y ponderado. Bonos en dólares: flujos hasta H + flujos restantes descontados a TIR MEP de hoy + Δ riesgo país
+(desplazamiento paralelo); con default, recupero × capital residual. Pesos: reinversión y descuento a la TEM del escenario;
+CER con inflación supuesta; DL con A3500 interpolado. No contempla impuestos, comisiones, cambios de pendiente ni default antes de H.
+Además: la tabla de bonos en dólares muestra TIR cable (convención Bloomberg) y TIR MEP, y la vista preliminar rotula los
+precios en vivo con la fecha del día.

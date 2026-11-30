@@ -24,6 +24,8 @@ import pesos as P
 import rem as R
 import rendimientos as RN
 import variables as V
+import simulador as SIM
+_ULT: dict = {}
 import riesgo_pais as RP
 
 BASE = Path(__file__).parent
@@ -39,6 +41,9 @@ SECCIONES = [("riesgo", "Riesgo país", "Riesgo país"), ("dolares", "Curva USD"
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
+.sim-cta{display:flex;flex-direction:column;gap:3px;margin:14px 0 0;padding:14px 16px;border-radius:12px;background:var(--acento);color:#fff;text-decoration:none;box-shadow:var(--sombra)}
+.sim-cta b{font-size:16px}.sim-cta span{font-size:13.5px;opacity:.92}.sim-cta:hover{filter:brightness(1.08)}
+.nav a.nav-sim{color:var(--acento);font-weight:600}
 :root{--bg:#f5f4f0;--card:#fff;--fg:#17171a;--mut:#6b6a72;--line:#e6e3dc;--hover:#f3f1ec;--gana:#2f8a4e;--pierde:#c8321e;--acento:#1f5fa8;--sombra:0 1px 2px rgba(20,20,30,.05),0 4px 16px rgba(20,20,30,.05)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111113;--card:#1a1a1d;--fg:#ececee;--mut:#9b9aa3;--line:#2c2c31;--hover:#222226;--gana:#4cba72;--pierde:#e8604c;--acento:#6ea6e6;--sombra:none}}
 :root[data-theme="dark"]{--bg:#111113;--card:#1a1a1d;--fg:#ececee;--mut:#9b9aa3;--line:#2c2c31;--hover:#222226;--gana:#4cba72;--pierde:#e8604c;--acento:#6ea6e6;--sombra:none}
@@ -257,7 +262,9 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
     aviso = '<div class="aviso">Vista preliminar con precios de una rueda abierta: no es la versión publicada.</div>' if preliminar else ""
-    nav = "".join(f'<a href="#{i}">{n}</a>' for i, n, _ in SECCIONES if i in hay)
+    simu = "simulador_preliminar.html" if preliminar else "simulador.html"
+    nav = "".join(f'<a href="#{i}">{n}</a>' for i, n, _ in SECCIONES if i in hay) + f'<a href="{simu}" class="nav-sim">Simulador →</a>'
+    _ULT.update(estilos="\n".join((est_p, est_d, ESTILO_UX, SIM.ESTILOS)), rp=rp)
     mapa = portada
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor de bonos argentinos</title>
@@ -278,14 +285,40 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
 <h1>Monitor de deuda soberana argentina</h1>
 <p class="intro">Curvas en dólares y en pesos, breakevens de inflación y devaluación contra el REM, riesgo país con su historia de eventos y el premio
 por riesgo político de {D.CAMBIO_GOBIERNO.year}. Se recalcula solo cada rueda. Las condiciones de emisión se cargan solas desde el Boletín Oficial y los comunicados de licitación (IA o reglas), y cada dato se controla contra el texto.</p>
-<div class="meta"><span class="vivo">Cierre del {cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
+<div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if preliminar else "Cierre del " + cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
 <!--SALUD--><div class="mapa">{mapa}</div>
+<a class="sim-cta" href="{simu}"><b>Simulador de escenarios</b><span>Poné inflación, dólar, riesgo país, default y probabilidades por gobierno: te dice cuánto rinde cada bono y cuál conviene →</span></a>
 {nota}
 </div>
 {cuerpo}
 <footer class="pie"><span>Hecho por <a href="{AUTOR[1]}">{AUTOR[0]}</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="tecnico.html">Página técnica (todos los cálculos)</a>
 <a href="https://github.com/zagopereyra7-ui/curva-soberana">Código en GitHub</a><a href="https://github.com/zagopereyra7-ui/curva-soberana/blob/main/METODOLOGIA.md">Metodología</a></footer>
 </main>{SCRIPT}{SCRIPT_UX}</body></html>"""
+
+
+def armar_simulador(d: dict, preliminar: bool) -> str:
+    rp = _ULT.get("rp")
+    datos = SIM.exportar(d, rp["serie"][-1][1] if rp else None)
+    cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
+    aviso = '<div class="aviso">Vista preliminar con precios de una rueda abierta: no es la versión publicada.</div>' if preliminar else ""
+    inicio = "preliminar.html" if preliminar else "index.html"
+    cuerpo = en_tarjetas(SIM.seccion(datos))
+    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulador de escenarios</title>
+<meta name="description" content="Supuestos de inflación, dólar, riesgo país y default por escenario: retorno esperado de cada bono argentino en dólares MEP.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>{_ULT.get("estilos", "")}</style></head><body>{aviso}
+<header class="top"><div class="top-in"><a class="marca" href="{inicio}">Monitor de bonos <span>AR</span></a><nav class="nav"><a href="{inicio}">← Volver al monitor</a></nav>
+<button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
+<main>
+<div class="hero"><h1>Simulador de escenarios</h1>
+<p class="intro">¿Compro este bono o no? Asigná probabilidades a cada escenario político y, para cada uno, dónde terminan inflación, dólar,
+tasas y riesgo país, y si hay default con qué recupero. Precios y flujos del {cierre}; se actualiza solo cada rueda.</p></div>
+{cuerpo}
+<footer class="pie"><span>Hecho por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span><a href="{inicio}">Monitor</a>
+<a href="https://github.com/zagopereyra7-ui/curva-soberana/blob/main/simulador.py">Código del simulador</a></footer>
+</main>{SCRIPT_UX}</body></html>"""
 
 
 def main() -> None:
@@ -302,6 +335,12 @@ def main() -> None:
         res = P.resumen_ia_del_dia(resumen_ia, d, ns, rem)
     destino = BASE / "docs" / ("preliminar.html" if preliminar else "index.html")
     destino.write_text(armar(d, ns, rem, preliminar, ia, res), encoding="utf-8")
+    try:
+        sim = BASE / "docs" / ("simulador_preliminar.html" if preliminar else "simulador.html")
+        sim.write_text(armar_simulador(d, preliminar), encoding="utf-8")
+        print("página:", sim.name)
+    except Exception as e:  # noqa: BLE001
+        print("simulador:", e)
     print("página:", destino.name)
 
 

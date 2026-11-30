@@ -298,7 +298,7 @@ def seccion_salto(filas: list[dict]) -> str:
     fw_med = sorted(fwds)[len(fwds) // 2] if fwds else None
     n_antes, n_desp = "/".join(f["ticker"] for f in antes), "/".join(f["ticker"] for f in despues)
     return f"""<h2 id="salto">Riesgo político: el salto de diciembre de {CAMBIO_GOBIERNO.year}</h2>
-<p class="lead">Los bonos que cobran todo antes del cambio de gobierno ({CG_TXT}) ({n_antes}) rinden <b>{pct(pa)}</b>; los Bonares que
+<p class="lead">TIR en dólar cable. Los bonos que cobran todo antes del cambio de gobierno ({CG_TXT}) ({n_antes}) rinden <b>{pct(pa)}</b>; los Bonares que
 vencen después ({n_desp}), <b>{pct(pd)}</b> en promedio. La tasa implícita para el tramo posterior a {CAMBIO_GOBIERNO.year} (forward) es
 <b>{pct(fw_med)}</b> (mediana de los pares): eso es lo que el mercado cobra por el riesgo de continuidad, no por la duration.</p>
 <div class="tabla"><table><tr><th>Par (antes → después)</th><th class="n">TIR antes</th><th class="n">TIR después</th><th class="n">Diferencia</th><th class="n">Forward del tramo</th></tr>{filas_html}</table></div>
@@ -333,7 +333,7 @@ def armar(d: dict, preliminar: bool) -> str:
         a = s.get("ajuste")
         dist = "" if not a or f["revisar"] else f'{(f["tir"] - en_curva(a, f["md"])) * 100:+.0f} pb'
         return (f'<tr class="{"gris" if f["revisar"] else ""}"><td><b>{f["ticker"]}</b></td><td>{date.fromisoformat(f["vto"]):%d/%m/%Y}</td>'
-                f'<td class="n">{num(f["precio"])}</td><td class="n">{pct(f["tir"])}</td><td class="n">{num(f["md"])}</td>'
+                f'<td class="n">{num(f["precio"])}</td><td class="n">{pct(f["tir"])}</td><td class="n">{pct(f.get("tir_mep"))}</td><td class="n">{num(f["md"])}</td>'
                 f'<td class="n">{dist}</td><td class="n">{f.get("ops") or 0}</td><td class="n">{pct(f.get("spread"))}</td><td>{estado}</td></tr>')
 
     tablas = ""
@@ -342,7 +342,7 @@ def armar(d: dict, preliminar: bool) -> str:
             continue
         r = f' · ajuste con error medio de {s["ajuste"]["rmse"] * 100:.0f} pb' if s.get("ajuste") else " · sin curva ajustada: pocos bonos y vencimientos muy distintos"
         tablas += (f'<h3><span class="dot {s["clase"]}"></span>{s["nombre"]}<span class="mut">{r}</span></h3>'
-                   '<div class="tabla"><table><tr><th>Bono</th><th>Vence</th><th class="n">Precio (US$)</th><th class="n">TIR</th>'
+                   '<div class="tabla"><table><tr><th>Bono</th><th>Vence</th><th class="n">Precio (US$ cable)</th><th class="n">TIR cable</th><th class="n">TIR MEP</th>'
                    '<th class="n">MD</th><th class="n">vs. su curva</th><th class="n">Operaciones</th><th class="n">Entre puntas</th><th></th></tr>'
                    + "".join(fila(f, s) for f in s["bonos"]) + "</table></div>")
 
@@ -405,7 +405,9 @@ extranjera). El AL30 tiene además demanda por su uso para operar MEP/CCL, que l
 
 {salto}
 <details class="detalle"><summary>Ver el detalle bono por bono</summary>
-<p class="mut">Precio, TIR, duration, distancia a su curva y liquidez de cada bono, agrupados por ley.</p>
+<p class="mut">Precio, TIR, duration, distancia a su curva y liquidez de cada bono, agrupados por ley. <b>TIR cable</b>: precio de la especie D
+pasado a dólar cable con AL30C/AL30D (convención Bloomberg; es la que se usa en curvas, spreads y comparaciones con el EMBI). <b>TIR MEP</b>: lo que gana
+quien compra con dólares MEP y cobra en el país; difiere de la cable por la brecha MEP/CCL, y la diferencia pesa más cuanto más corto es el bono.</p>
 {tablas}
 </details>
 </main></body></html>"""

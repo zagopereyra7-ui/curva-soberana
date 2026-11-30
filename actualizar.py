@@ -138,7 +138,12 @@ def cargar() -> dict:
     for ep in ("arg_bonds", "arg_notes"):
         for r in bajar(f"https://data912.com/live/{ep}"):
             precios[r["symbol"]] = r
-    cierre = fecha_precio("GD30D")
+    # Fecha de los precios: si hoy es hábil y ya abrió la rueda (11 h), los precios en vivo son de hoy aunque el histórico de
+    # data912 todavía diga el día anterior (antes se rotulaban con la fecha del último cierre y se mezclaban días).
+    ahora = datetime.now(timezone.utc) - timedelta(hours=3)
+    g = precios.get("GD30D") or {}
+    cierre = (ahora.date().isoformat() if F.es_habil(ahora.date()) and ahora.hour >= 11 and (g.get("q_op") or 0) > 0
+              else fecha_precio("GD30D"))
     canje = canje_cable(precios)
     liq = c.liquidacion_t1(date.fromisoformat(cierre))
     cer = I.serie_bcra(30, "2020-08-01", (liq + timedelta(days=60)).isoformat())
@@ -160,6 +165,7 @@ def cargar() -> dict:
                           "var": p.get("pct_change") or 0.0, "fuente": "Decretos 676 y 701/2020 (carga manual)",
                           "detalle": f"Paridad {r.paridad * 100:.1f}%"})
             filas[-1]["spread"], filas[-1]["ops"], filas[-1]["motivo_liquidez"], filas[-1]["puntas"] = liquidez(p, rueda)
+            filas[-1]["tir_mep"] = c.valuar(f, p["c"], liq).tir * 100   # lo que gana quien compra y cobra en dólares MEP
             filas[-1]["calc"] = {"tipo": "canje", "precio_calc": p["c"] * canje, "precio_mep": p["c"], "canje_cable": canje, "ley": ley,
                                  "residual": r.residual, "corridos": r.intereses_corridos, "paridad": r.paridad,
                                  "flujos": [[fl.fecha_pago.isoformat(), round(fl.interes + fl.amortizacion, 6)]
@@ -200,6 +206,9 @@ def cargar() -> dict:
                       **fuente_titulo(t, idx_bo)})
         filas[-1]["spread"], filas[-1]["ops"], filas[-1]["motivo_liquidez"], filas[-1]["puntas"] = liquidez(p, rueda)
         filas[-1]["calc"] = {"tipo": t["tipo"], "nombre": t["nombre"], **v.extra}
+        if r["tipo"] == "bono_dolares":
+            vm = I.valuar(r["ticker"], t, p["c"], liq, tasas, cer, a3500)
+            filas[-1]["tir_mep"] = vm.tir * 100 if vm else None
         if r["ticker"] in tasas:
             filas[-1]["calc"]["licitacion"] = {k: tasas[r["ticker"]].get(k) for k in ("tem_capitalizacion_pct", "tirea_pct", "tasa_cupon_pct")}
 
