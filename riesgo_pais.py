@@ -167,8 +167,8 @@ def variacion(s, ruedas: int) -> float | None:
     return s[-1][1] - s[-1 - ruedas][1] if len(s) > ruedas else None
 
 
-SCRIPT = r"""<script>(()=>{
-const D=JSON.parse(document.getElementById('rp-datos').textContent), raiz=document.getElementById('rp');
+SCRIPT = r"""<script>(async()=>{
+const D=await cargarDatos('rp-datos'), raiz=document.getElementById('rp');
 const S=D.serie.map(([f,v])=>[new Date(f+'T12:00:00'),v]);
 let desde='5', glob='', log=false; const cats=new Set(Object.keys(D.categorias));
 const fmtF=d=>d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'});

@@ -104,7 +104,13 @@ def revisar(ref: datetime | None = None) -> dict:
     if tk.exists():
         with tk.open(encoding="utf-8-sig") as fh:
             sin = [r["ticker"] for r in csv.DictReader(fh, delimiter=";") if r["estado"] != "ok" and r["tipo"] != "bono_dolares"]
-    return {"fecha": ref.date().isoformat(), "hora": ref.strftime("%H:%M"), "rueda": rueda.isoformat(), "controles": filas,
+    cm = _json(BASE / "datos" / "controles_modelos.json") or {}
+    if cm.get("simulador_tir"):     # el simulador no reproduce la TIR de mercado: error de datos, frena
+        mal.append("Simulador")
+        filas.append({"fuente": "Simulador (TIR sin default = TIR de mercado)", "dato": cm.get("fecha"), "atraso_ruedas": None,
+                      "tolerancia": 0, "que": ", ".join(cm["simulador_tir"]), "ok": False})
+    avisos = [f"ajuste de default lejos del precio: {', '.join(cm['default_ajuste'])}"] if cm.get("default_ajuste") else []
+    return {"fecha": ref.date().isoformat(), "hora": ref.strftime("%H:%M"), "rueda": rueda.isoformat(), "controles": filas, "avisos": avisos,
             "atrasadas": mal, "sin_alta": sin, "ok": not mal}
 
 
@@ -115,12 +121,13 @@ def marcar_pagina(r: dict) -> None:
         return
     s = p.read_text(encoding="utf-8")
     fmt = lambda x: f"{x[8:10]}/{x[5:7]}" if x else "sin dato"
-    if r["ok"] and not r["sin_alta"]:
+    if r["ok"] and not r["sin_alta"] and not r.get("avisos"):
         html = f'<div class="salud ok" title="Control automático de frescura de cada fuente">✓ Todas las fuentes al día (control automático {fmt(r["fecha"])} {r["hora"]})</div>'
     else:
         partes = [f'{c["fuente"]}: dato del {fmt(c["dato"])}' for c in r["controles"] if not c["ok"]]
         if r["sin_alta"]:
             partes.append("sin alta automática: " + ", ".join(r["sin_alta"]))
+        partes += r.get("avisos", [])
         html = f'<div class="salud atraso">⚠ Revisar: {"; ".join(partes)}. El resto de la página está al día.</div>'
     estilo = ('<style>.salud{font-size:12.5px;margin:8px 0 2px;padding:6px 10px;border-radius:8px;display:inline-block}'
               '.salud.ok{color:#2f7a45;background:rgba(47,138,78,.09)}.salud.atraso{color:#8a5a00;background:rgba(214,150,0,.14)}</style>')

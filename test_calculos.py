@@ -316,5 +316,58 @@ class TestReglasSinIA(unittest.TestCase):
         self.assertEqual((n["ticker"], n["vencimiento"], n["porcentajes"][:2]), ("S26F7", "2027-02-26", [2.10, 28.32]))
 
 
+class TestDefaultImplicito(unittest.TestCase):
+    """Probabilidad de default implícita: con datos sintéticos conocidos, el cálculo tiene que devolver lo que se puso."""
+
+    def bono(self, anios, cupon=10.0):
+        n = int(anios * 2)
+        return [((i + 1) / 2, cupon / 2 + (100 if i == n - 1 else 0), 100.0) for i in range(n)]
+
+    def test_ceros_de_curva_plana(self):
+        import default_implicito as DI
+        z = DI.ceros([(0.25, 5.0), (30, 5.0)])
+        self.assertAlmostEqual(DI._interp(z, 10), 5.0625, places=3)   # 5% semestral = 5,0625% efectivo anual
+
+    def test_recupera_lambda(self):
+        import default_implicito as DI
+        z, fl = DI.ceros([(0.25, 5.0), (30, 5.0)]), self.bono(5)
+        precio = DI.valor(fl, z, 40, lambda t: 0.10 * t)
+        self.assertAlmostEqual(DI.lam_constante(fl, precio, z, 40), 0.10, places=4)
+
+    def test_lambda_cerca_de_spread_sobre_uno_menos_recupero(self):
+        import default_implicito as DI
+        z, fl = DI.ceros([(0.25, 5.0), (30, 5.0)]), self.bono(5)
+        precio = DI.valor(fl, z, 40, lambda t: 0.05 * t)
+        lo, hi = 0.0, 1.0                                    # TIR del bono a ese precio
+        for _ in range(100):
+            y = (lo + hi) / 2
+            lo, hi = (y, hi) if sum(p / (1 + y) ** t for t, p, _ in fl) > precio else (lo, y)
+        spread = (lo + hi) / 2 - 0.050625
+        self.assertAlmostEqual(spread / 0.6, 0.05, delta=0.01)   # regla práctica: λ ≈ spread / (1 − R)
+
+    def test_tramos_recuperan_escalon(self):
+        import default_implicito as DI
+        z = DI.ceros([(0.25, 5.0), (30, 5.0)])
+        cortes = [1.0, 3.0, 6.0, 10.0, 40.0]
+        verdad = DI.integral_tramos(cortes, [0.05, 0.40, 0.15, 0.15, 0.15])
+        bonos = []
+        for i, a in enumerate((0.9, 2.5, 2.9, 5.5, 9.0, 15.0)):
+            fl = self.bono(a)
+            bonos.append({"ticker": f"B{i}", "anios": a, "flujos": fl, "precio": DI.valor(fl, z, 40, verdad), "lam": 0.2})
+        r = DI.bootstrap(bonos, z, cortes)
+        self.assertAlmostEqual(r[0]["lam"], 0.05, delta=0.02)
+        self.assertAlmostEqual(r[1]["lam"], 0.40, delta=0.05)
+        self.assertLess(max(abs(e) for e in r[0]["errores"].values()), 1.0)
+
+
+class TestSimuladorDatos(unittest.TestCase):
+    def test_control_detecta_tir_distinta(self):
+        import simulador as SIM
+        datos = {"hoy": "2026-12-01", "activos": [
+            {"id": "X", "tipo": "usd", "precio": 100.0, "tir_mep": 10.0, "flujos": [["2027-12-01", 10.0, 100.0]]},
+            {"id": "Y", "tipo": "usd", "precio": 100.0, "tir_mep": 5.0, "flujos": [["2027-12-01", 10.0, 100.0]]}]}
+        self.assertEqual([m.split()[0] for m in SIM.control(datos)], ["Y"])
+
+
 if __name__ == "__main__":
     unittest.main()

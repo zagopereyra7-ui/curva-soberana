@@ -137,8 +137,8 @@ ESTILOS = """
 #vh .vh-kpi b{font-size:18px}
 """
 
-SCRIPT = r"""<script>(()=>{
-const D=JSON.parse(document.getElementById('vh-datos').textContent);
+SCRIPT = r"""<script>(async()=>{
+const D=await cargarDatos('vh-datos');
 const sel=document.getElementById('vh-var'), sel2=document.getElementById('vh-var2');
 const fmt=(v,u)=>v==null?'–':(u==='$'?'$ '+v.toLocaleString('es-AR',{maximumFractionDigits:2}):u==='pb'?Math.round(v).toLocaleString('es-AR')+' pb':v.toLocaleString('es-AR',{maximumFractionDigits:2})+'%');
 const fF=s=>s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4);

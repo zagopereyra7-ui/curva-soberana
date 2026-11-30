@@ -26,6 +26,10 @@ import rendimientos as RN
 import variables as V
 import simulador as SIM
 import default_implicito as DI
+
+CARGA = ("<script>window.cargarDatos=id=>{const el=document.getElementById(id);return el.dataset.src?"
+         "fetch(el.dataset.src).then(r=>r.json()):Promise.resolve(JSON.parse(el.textContent))}</script>")
+DIFERIDOS = ("rp-datos", "vh-datos")
 import riesgo_pais as RP
 
 BASE = Path(__file__).parent
@@ -34,15 +38,20 @@ BASE = Path(__file__).parent
 SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button[data-g]').forEach(b=>b.onclick=()=>"
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
 
-SECCIONES = [("riesgo", "Riesgo país", "Riesgo país"), ("dolares", "Curva USD", "Curva en dólares"), ("salto", D.CG_CORTO.capitalize(), "Riesgo político"),
-             ("default", "Default", "Probabilidad de default"), ("dolar", "Dólar", "Devaluación breakeven"), ("inflacion", "Inflación", "Inflación breakeven"),
-             ("inflacion-vs", "Comparador", "Rendimientos vs. inflación"), ("simulador", "Simulador", "Simulador de escenarios"), ("historia", "Histórico", "Cómo se fueron moviendo"),
-             ("ia", "IA", "Qué hizo la IA")]
+SECCIONES = [("riesgo", "Riesgo país", "Riesgo soberano · 1"), ("dolares", "Curva USD", "Riesgo soberano · 2"),
+             ("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Riesgo soberano · 3"), ("dolar", "Dólar", "Pesos · 1"),
+             ("inflacion", "Inflación", "Pesos · 2"), ("simulador", "Simulador", "Herramientas · 1"), ("inflacion-vs", "Comparador", "Herramientas · 2"),
+             ("historia", "Histórico", "Herramientas · 3"), ("ia", "Método", "Cómo se hace")]
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
-.sim-cta{display:flex;flex-direction:column;gap:3px;margin:14px 0 0;padding:14px 16px;border-radius:12px;background:var(--acento);color:#fff;text-decoration:none;box-shadow:var(--sombra)}
-.sim-cta b{font-size:16px}.sim-cta span{font-size:13.5px;opacity:.92}.sim-cta:hover{filter:brightness(1.08)}
+.concl{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px 8px;margin:16px 0 0;box-shadow:var(--sombra)}
+.concl-t{font-weight:700;font-size:16px;margin:0 0 8px}.concl-t span{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
+.ci{display:grid;grid-template-columns:110px 1fr;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.ci p{margin:0;line-height:1.5}.ci-l{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--acento);padding-top:2px}
+@media (max-width:600px){.ci{grid-template-columns:1fr;gap:2px}}
+.sim-cta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:10px 0 0;padding:11px 16px;border-radius:12px;border:1px solid var(--acento);color:var(--fg);text-decoration:none;background:var(--card)}
+.sim-cta b{font-size:15px;color:var(--acento)}.sim-cta span{font-size:13.5px;color:var(--mut)}.sim-cta:hover{background:var(--hover)}
 .nav a.nav-sim{color:var(--acento);font-weight:600}
 :root{--bg:#f5f4f0;--card:#fff;--fg:#17171a;--mut:#6b6a72;--line:#e6e3dc;--hover:#f3f1ec;--gana:#2f8a4e;--pierde:#c8321e;--acento:#1f5fa8;--sombra:0 1px 2px rgba(20,20,30,.05),0 4px 16px rgba(20,20,30,.05)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111113;--card:#1a1a1d;--fg:#ececee;--mut:#9b9aa3;--line:#2c2c31;--hover:#222226;--gana:#4cba72;--pierde:#e8604c;--acento:#6ea6e6;--sombra:none}}
@@ -148,6 +157,67 @@ def quien_acierta() -> str:
             f'<b>{veredicto}</b> El breakeven incluye prima por riesgo de inflación y liquidez, así que no es un pronóstico puro.</p>')
 
 
+def conclusion(d: dict, rp: dict | None, k: dict, di: dict | None, vals: dict) -> str:
+    """'Lo que dice hoy el mercado': una línea por tema, armada por reglas con los números del día (sin IA)."""
+    import csv
+    items = []
+    if rp:
+        s = rp["serie"]
+        hoy, dpb = s[-1][1], s[-1][1] - s[-2][1]
+        anio = [v for f, v in s if f >= (date.fromisoformat(s[-1][0]) - timedelta(days=365)).isoformat()]
+        pos = sum(v <= hoy for v in anio) / len(anio) if anio else None
+        rango = "" if pos is None else (" · en la parte alta del último año" if pos > .8 else " · en la parte baja del último año" if pos < .2 else " · en la mitad del rango del último año")
+        mil = lambda v, signo=False: (f"{v:+,.0f}" if signo else f"{v:,.0f}").replace(",", ".")
+        items.append(("Riesgo país", f'<b>{mil(hoy)} pb</b> ({mil(dpb, True)} en la rueda, {mil(hoy - s[-6][1], True)} en la semana){rango}.'))
+    if di:
+        r = DI.resumen(di)
+        t = (f'El mercado pone <b>{DI._pct(r["antes"])}</b> de default por año hasta el cambio de gobierno y <b>{DI._pct(r["despues"])}</b> en {r["tramo"]} '
+             f'(ley argentina; Nueva York {DI._pct(r["despues_ny"])})')
+        items.append(("Riesgo 2027", t + (f'. Forward de los Bonares después de {D.CAMBIO_GOBIERNO.year}: <b>{k["forward"]}</b>.' if k.get("forward") else ".")))
+    if vals.get("prima_ley") is not None:
+        items.append(("Ley", f'Los Bonares (ley argentina) rinden <b>{abs(vals["prima_ley"]):.0f} pb {"más" if vals["prima_ley"] >= 0 else "menos"}</b> que los Globales al mismo plazo (prima de ley, Nelson-Siegel).'))
+    try:
+        hoy_fija = {f["ticker"]: f["tir"] for f in d["filas"] if f["curva"] == "pesos_fija" and f.get("tir") is not None and not f["revisar"]}
+        prev: dict[str, dict[str, float]] = {}
+        with open(BASE / "datos" / "historial.csv", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                if row["curva"] == "pesos_fija" and row["fecha_precio"] < d["cierre"] and row["tir"]:
+                    prev.setdefault(row["fecha_precio"], {})[row["ticker"]] = float(row["tir"])
+        txt = ""
+        if hoy_fija:
+            prom = f'{sum(hoy_fija.values()) / len(hoy_fija):.1f}%'.replace(".", ",")
+            txt = f"Tasa fija: TIR promedio <b>{prom}</b>"
+            if prev:
+                ult = prev[max(prev)]
+                com = [t for t in hoy_fija if t in ult]
+                if com:
+                    txt += f' ({sum(hoy_fija[t] - ult[t] for t in com) / len(com) * 100:+.0f} pb contra el {date.fromisoformat(max(prev)):%d/%m})'
+            txt += ". "
+        inf, rem = V.num(k.get("inf")), V.num(k.get("inf_rem"))
+        if inf is not None and rem is not None:
+            txt += (f'Inflación que descuenta la tasa fija a 3 meses: <b>{k["inf"]} mensual</b> contra {k["inf_rem"]} del REM: '
+                    f'{abs(inf - rem):.2f} pp por mes de diferencia, que en buena parte es prima de riesgo, no pronóstico. '.replace(".", ",", 1))
+        if k.get("dolar"):
+            txt += f'Dólar oficial implícito a 3 meses: <b>{k["dolar"]}</b> ({k.get("dolar_rem", "")}).'
+        if txt:
+            items.append(("Pesos", txt))
+    except Exception as e:  # noqa: BLE001
+        print("conclusión pesos:", e)
+    mirar = []
+    pronto = sorted((f["dias"], f["ticker"]) for f in d["filas"] if f["curva"] in ("pesos_fija", "cer", "dolar_linked") and 0 <= f.get("dias", -1) <= 10)
+    if pronto:
+        mirar.append("vencen en 10 días: " + ", ".join(t for _, t in pronto))
+    if rp and rp["saltos"] and rp["saltos"][-1]["fecha"] >= (date.fromisoformat(rp["serie"][-1][0]) - timedelta(days=10)).isoformat():
+        sx = rp["saltos"][-1]
+        mirar.append(f'salto de riesgo país del {date.fromisoformat(sx["fecha"]):%d/%m} ({sx["dpb"]:+.0f} pb) sin evento cargado')
+    if mirar:
+        items.append(("Para mirar", "; ".join(mirar).capitalize() + "."))
+    if not items:
+        return ""
+    return ('<div class="concl"><div class="concl-t">Lo que dice hoy el mercado <span>armado por reglas con los datos del cierre</span></div>'
+            + "".join(f'<div class="ci"><span class="ci-l">{l}</span><p>{t}</p></div>' for l, t in items) + "</div>")
+
+
 def nota_del_dia(d: dict, rp: dict | None, k: dict) -> str:
     """Tres líneas armadas por reglas con los números del día (sin IA): qué se movió, el contexto y qué mirar."""
     import csv
@@ -238,7 +308,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     mf = re.search(r"\(forward\) es\s*<b>(.*?)</b>", salto)
     if mf:
         k["forward"] = mf.group(1)
-    nota = nota_del_dia(d, rp, k)
+    vals: dict = {}
     try:  # histórico diario de las variables (solo con precios de cierre)
         vals = V.recolectar(d, rp, k, salto, curva_usd)
         if not preliminar:
@@ -247,12 +317,18 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
         print("variables:", e)
     historia = V.seccion()
     try:
-        prob_default = DI.seccion(DI.calcular(d, ((rp or {}).get("spread") or {}).get("ust"), D.CAMBIO_GOBIERNO), D.CAMBIO_GOBIERNO)
+        di = DI.calcular(d, ((rp or {}).get("spread") or {}).get("ust"), D.CAMBIO_GOBIERNO)
     except Exception as e:  # noqa: BLE001
         print("default implícito:", e)
-        prob_default = ""
+        di = None
+    riesgo2027 = DI.seccion(di, salto, k.get("forward"))
+    nota = conclusion(d, rp, k, di, vals)
     try:
-        simulador = SIM.seccion(SIM.exportar(d, rp["serie"][-1][1] if rp else None, k, ((rp or {}).get("spread") or {}).get("ust")))
+        sim_datos = SIM.exportar(d, rp["serie"][-1][1] if rp else None, k, ((rp or {}).get("spread") or {}).get("ust"), D.CAMBIO_GOBIERNO)
+        simulador = SIM.seccion(sim_datos)
+        import json
+        (BASE / "datos" / "controles_modelos.json").write_text(json.dumps(
+            {"fecha": d["cierre"], "simulador_tir": SIM.control(sim_datos), "default_ajuste": DI.control(di)}, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception as e:  # noqa: BLE001  (sin simulador la página sale igual)
         print("simulador:", e)
         simulador = ""
@@ -264,10 +340,12 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
         tiles.append(("dolar", "A3500 implícito, ~3 meses", k["dolar"], f'{k["dolar_suba"]} · {k.get("dolar_rem", "")}'))
     if k.get("inf"):
         tiles.append(("inflacion", "Inflación breakeven, 3 meses", f'{k["inf"]} <em>mensual</em>', f'REM {k["inf_rem"]}'))
-    if k.get("forward"):
-        tiles.append(("salto", f"Forward post {D.CG_CORTO} (Bonares)", k["forward"], "riesgo de continuidad"))
+    if di:
+        rs = DI.resumen(di)
+        tiles.insert(1, ("riesgo2027", f"Default por año en {rs['tramo']}", DI._pct(rs["despues"]),
+                         f'implícito, ley arg. · hasta el cambio de gobierno {DI._pct(rs["antes"])}'))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
-    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + salto + prob_default + dolar_mercado + inflacion + comparacion + simulador + historia + ia_html)
+    cuerpo = en_tarjetas(parrafo + riesgo + curva_usd + riesgo2027 + dolar_mercado + inflacion + simulador + comparacion + historia + ia_html)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
@@ -276,7 +354,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     mapa = portada
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor de bonos argentinos</title>
-<meta name="description" content="Curva soberana, dólar e inflación que espera el mercado, y quién le ganó a la inflación. Se actualiza solo cada día hábil.">
+<meta name="description" content="Riesgo soberano argentino: curva en dólares, probabilidad de default implícita, riesgo político 2027, breakevens en pesos y simulador de escenarios. Se actualiza solo cada rueda.">{CARGA}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{est_p}
@@ -284,6 +362,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
 {RN.ESTILOS}
 {RP.ESTILOS}
 {V.ESTILOS}
+{DI.ESTILOS}
 {SIM.ESTILOS}
 {ESTILO_UX}
 </style></head><body>{aviso}
@@ -292,17 +371,30 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
 <main>
 <div class="hero">
 <h1>Monitor de deuda soberana argentina</h1>
-<p class="intro">Curvas en dólares y en pesos, breakevens de inflación y devaluación contra el REM, riesgo país con su historia de eventos y el premio
-por riesgo político de {D.CAMBIO_GOBIERNO.year}. Se recalcula solo cada rueda. Las condiciones de emisión se cargan solas desde el Boletín Oficial y los comunicados de licitación (IA o reglas), y cada dato se controla contra el texto.</p>
+<p class="intro">Qué descuentan hoy los precios de la deuda argentina: riesgo país y su historia, curva en dólares por ley, probabilidad de default
+antes y después del cambio de gobierno de {D.CAMBIO_GOBIERNO.year}, y dólar e inflación implícitos en pesos. Se recalcula solo cada rueda; cada número se puede rastrear hasta su fuente.</p>
 <div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if preliminar else "Cierre del " + cierre}</span><span>Precios: data912</span><span>CER y A3500: BCRA</span><span>{rem_txt}</span><span>EMBI: JP Morgan</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
 <!--SALUD--><div class="mapa">{mapa}</div>
-<a class="sim-cta" href="#simulador"><b>Simulador: ¿qué bono conviene con tus supuestos?</b><span>Armá tus escenarios (un precio del dólar, inflación, riesgo país, probabilidad de default) y compará cuánto rinde cada instrumento ↓</span></a>
+<a class="sim-cta" href="#simulador"><b>¿Gano o pierdo con un bono?</b><span>Simulador: escenarios de pago o default con sus condiciones y probabilidades →</span></a>
 {nota}
 </div>
 {cuerpo}
 <footer class="pie"><span>Hecho por <a href="{AUTOR[1]}">{AUTOR[0]}</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="tecnico.html">Página técnica (todos los cálculos)</a>
 <a href="https://github.com/zagopereyra7-ui/curva-soberana">Código en GitHub</a><a href="https://github.com/zagopereyra7-ui/curva-soberana/blob/main/METODOLOGIA.md">Metodología</a></footer>
 </main>{SCRIPT}{SCRIPT_UX}</body></html>"""
+
+
+def diferir(html: str) -> str:
+    """Saca los datos pesados (EMBI desde 1999, histórico de variables) a docs/datos/*.json: la página carga primero y
+    los gráficos los piden después. La vista preliminar los deja adentro para poder abrirla como archivo local."""
+    carpeta = BASE / "docs" / "datos"
+    carpeta.mkdir(exist_ok=True)
+    for i in DIFERIDOS:
+        m = re.search(rf'<script type="application/json" id="{i}">(.*?)</script>', html, re.S)
+        if m:
+            (carpeta / f"{i}.json").write_text(m.group(1), encoding="utf-8")
+            html = html.replace(m.group(0), f'<script type="application/json" id="{i}" data-src="datos/{i}.json"></script>')
+    return html
 
 
 def main() -> None:
@@ -318,7 +410,8 @@ def main() -> None:
         import resumen_ia
         res = P.resumen_ia_del_dia(resumen_ia, d, ns, rem)
     destino = BASE / "docs" / ("preliminar.html" if preliminar else "index.html")
-    destino.write_text(armar(d, ns, rem, preliminar, ia, res), encoding="utf-8")
+    html = armar(d, ns, rem, preliminar, ia, res)
+    destino.write_text(html if preliminar else diferir(html), encoding="utf-8")
     print("página:", destino.name)
 
 

@@ -4,152 +4,152 @@
   {
    "ticker": "IVV",
    "grupo": "cedear",
-   "operaciones": 17270
+   "operaciones": 17739
   },
   {
    "ticker": "YPFD",
    "grupo": "accion",
-   "operaciones": 8578
+   "operaciones": 9279
   },
   {
    "ticker": "SPY",
    "grupo": "cedear",
-   "operaciones": 6362
+   "operaciones": 6725
   },
   {
    "ticker": "NVDA",
    "grupo": "cedear",
-   "operaciones": 5600
+   "operaciones": 5936
   },
   {
    "ticker": "GGAL",
    "grupo": "accion",
-   "operaciones": 4490
+   "operaciones": 4803
   },
   {
    "ticker": "GOOGL",
    "grupo": "cedear",
-   "operaciones": 3162
+   "operaciones": 3393
   },
   {
    "ticker": "COME",
    "grupo": "accion",
-   "operaciones": 2830
+   "operaciones": 2939
   },
   {
    "ticker": "PAMP",
    "grupo": "accion",
-   "operaciones": 2410
+   "operaciones": 2612
   },
   {
    "ticker": "IBIT",
    "grupo": "cedear",
-   "operaciones": 2391
+   "operaciones": 2518
   },
   {
    "ticker": "SNDK",
    "grupo": "cedear",
-   "operaciones": 2170
+   "operaciones": 2240
   },
   {
    "ticker": "ANT",
    "grupo": "cedear",
-   "operaciones": 1867
+   "operaciones": 1984
   },
   {
    "ticker": "QQQ",
    "grupo": "cedear",
-   "operaciones": 1826
+   "operaciones": 1940
   },
   {
    "ticker": "TRAN",
    "grupo": "accion",
-   "operaciones": 1739
-  },
-  {
-   "ticker": "AMZN",
-   "grupo": "cedear",
-   "operaciones": 1733
+   "operaciones": 1887
   },
   {
    "ticker": "EDN",
    "grupo": "accion",
-   "operaciones": 1620
+   "operaciones": 1832
   },
   {
-   "ticker": "MU",
+   "ticker": "AMZN",
    "grupo": "cedear",
-   "operaciones": 1556
-  },
-  {
-   "ticker": "VIST",
-   "grupo": "cedear",
-   "operaciones": 1536
+   "operaciones": 1830
   },
   {
    "ticker": "BYMA",
    "grupo": "accion",
-   "operaciones": 1484
+   "operaciones": 1716
+  },
+  {
+   "ticker": "MU",
+   "grupo": "cedear",
+   "operaciones": 1677
+  },
+  {
+   "ticker": "VIST",
+   "grupo": "cedear",
+   "operaciones": 1648
   },
   {
    "ticker": "CEPU",
    "grupo": "accion",
-   "operaciones": 1423
+   "operaciones": 1568
   },
   {
    "ticker": "GLD",
    "grupo": "cedear",
-   "operaciones": 1326
+   "operaciones": 1477
   },
   {
    "ticker": "MELI",
    "grupo": "cedear",
-   "operaciones": 1325
-  },
-  {
-   "ticker": "ALUA",
-   "grupo": "accion",
-   "operaciones": 1292
-  },
-  {
-   "ticker": "KO",
-   "grupo": "cedear",
-   "operaciones": 1290
+   "operaciones": 1415
   },
   {
    "ticker": "SUPV",
    "grupo": "accion",
-   "operaciones": 1260
+   "operaciones": 1408
   },
   {
    "ticker": "TXAR",
    "grupo": "accion",
-   "operaciones": 1246
+   "operaciones": 1402
+  },
+  {
+   "ticker": "ALUA",
+   "grupo": "accion",
+   "operaciones": 1396
+  },
+  {
+   "ticker": "KO",
+   "grupo": "cedear",
+   "operaciones": 1379
   },
   {
    "ticker": "TGNO4",
    "grupo": "accion",
-   "operaciones": 1223
+   "operaciones": 1323
   },
   {
    "ticker": "NU",
    "grupo": "cedear",
-   "operaciones": 1125
+   "operaciones": 1230
   },
   {
-   "ticker": "BBAR",
+   "ticker": "ECOG",
    "grupo": "accion",
-   "operaciones": 1101
-  },
-  {
-   "ticker": "BMA",
-   "grupo": "accion",
-   "operaciones": 1098
+   "operaciones": 1228
   },
   {
    "ticker": "TGSU2",
    "grupo": "accion",
-   "operaciones": 1098
+   "operaciones": 1212
+  },
+  {
+   "ticker": "BMA",
+   "grupo": "accion",
+   "operaciones": 1201
   }
  ]
 }

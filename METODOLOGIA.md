@@ -136,3 +136,17 @@ ponderados por probabilidad; también se muestra el umbral que separa ganar de p
 - Simulador: el default en bonos en dólares puede ser un canje por un bono nuevo (quita de capital, cupón semestral, años de
   gracia, plazo con amortización en cuotas iguales) que se tiene hasta su vencimiento; su valor al rendimiento de salida es el
   "valor de recupero" que se usa en la probabilidad implícita y se compara con el umbral de equilibrio.
+
+## Reorganización para research (30/11/2026, noche)
+- Página en tres bloques: riesgo soberano (riesgo país, curva USD, riesgo político 2027), pesos (dólar e inflación implícitos)
+  y herramientas (simulador, comparador, histórico). Arriba, "Lo que dice hoy el mercado": una línea por tema armada por reglas.
+- Riesgo político: una sola tarjeta con dos mediciones. (1) Curva de default por tramos y por ley: λ constante por tramo
+  (hasta el cambio de gobierno, dos años siguientes, 3–5, 6–9, 10+), ajuste conjunto de todos los bonos de cada ley con error
+  en puntos de TIR (error de precio % / vida media) y penalidad chica a los saltos entre tramos posteriores al cambio de
+  gobierno (en ese corte no hay penalidad: es el quiebre que se mide). Descuento con curva cero cupón de EE.UU. obtenida por
+  bootstrap de los rendimientos par. (2) Forward entre Bonares. Con datos sintéticos el ajuste recupera un escalón 5% → 40%.
+- Simulador: el default es un tipo de escenario (ya no un % dentro de otro); fecha por defecto = primer pago posterior al
+  cambio de gobierno; condiciones de canje por ley; en pesos, reperfilamiento (pagos corridos N meses) y quita.
+- Controles diarios (datos/controles_modelos.json, salud.py): el simulador sin default tiene que reproducir la TIR MEP de
+  cada bono (si no, la corrida queda en rojo) y el ajuste por tramos no puede errar más de US$ 5 por bono (aviso).
+- Los datos pesados (EMBI desde 1999 e histórico) van a docs/datos/*.json y se cargan después: la página pasa de ~680 a ~180 KB.
