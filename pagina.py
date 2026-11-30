@@ -44,6 +44,8 @@ SECCIONES = [("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Análisis propi
              ("simulador", "Simulador", "Análisis propio · 3"), ("carry", "Carry", "Análisis propio · 4"), ("riesgo", "Riesgo país", "Análisis propio · 5"),
              ("dolares", "Curva USD", "Datos de base · 1"), ("dolar", "Dólar", "Datos de base · 2"), ("inflacion", "Inflación", "Datos de base · 3"),
              ("inflacion-vs", "Comparador", "Datos de base · 4"), ("historia", "Histórico", "Datos de base · 5"), ("ia", "Método", "Cómo se hace")]
+# Secciones escondidas por ahora (pedido 30/11/2026): se siguen calculando, solo no se muestran. Para volver a mostrarlas, sacarlas de acá.
+OCULTAS = {"riesgo", "dolares"}
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
@@ -231,7 +233,8 @@ def conclusion(d: dict, rp: dict | None, k: dict, di: dict | None, vals: dict) -
         pos = sum(v <= hoy for v in anio) / len(anio) if anio else None
         rango = "" if pos is None else (" · en la parte alta del último año" if pos > .8 else " · en la parte baja del último año" if pos < .2 else " · en la mitad del rango del último año")
         mil = lambda v, signo=False: (f"{v:+,.0f}" if signo else f"{v:,.0f}").replace(",", ".")
-        items.append(("Riesgo país", f'<b>{mil(hoy)} pb</b> ({mil(dpb, True)} en la rueda, {mil(hoy - s[-6][1], True)} en la semana){rango}.'))
+        if "riesgo" not in OCULTAS:
+            items.append(("Riesgo país", f'<b>{mil(hoy)} pb</b> ({mil(dpb, True)} en la rueda, {mil(hoy - s[-6][1], True)} en la semana){rango}.'))
     if di:
         r = DI.resumen(di)
         t = (f'El mercado pone <b>{DI.rango(r["antes_r25"], r["antes"])}</b> de default por año mientras gobierna el oficialismo (hasta el {D.CAMBIO_GOBIERNO:%d/%m/%Y}) y <b>{DI.rango(r["despues_r25"], r["despues"])}</b> en {r["tramo"]} '
@@ -410,7 +413,8 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
     tiles = []
     if rp:
         sr = rp["serie"]
-        tiles.append(("riesgo", "Riesgo país (EMBI)", f'{sr[-1][1]:,.0f} pb'.replace(",", "."), f'{sr[-1][1] - sr[-2][1]:+,.0f} pb en la rueda'.replace(",", ".")))
+        if "riesgo" not in OCULTAS:
+            tiles.append(("riesgo", "Riesgo país (EMBI)", f'{sr[-1][1]:,.0f} pb'.replace(",", "."), f'{sr[-1][1] - sr[-2][1]:+,.0f} pb en la rueda'.replace(",", ".")))
     if k.get("dolar"):
         tiles.append(("dolar", "A3500 implícito, ~3 meses", k["dolar"], f'{k["dolar_suba"]} · {k.get("dolar_rem", "")}'))
     if k.get("inf"):
@@ -421,7 +425,13 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
                          f'implícito, ley arg., recupero 25–40% · con el gobierno actual {DI.rango(rs["antes_r25"], rs["antes"])}'))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
     cuerpo = en_tarjetas(parrafo + riesgo2027 + herramientas + simulador + seccion_carry + riesgo + curva_usd + dolar_mercado + inflacion + comparacion + historia + ia_html)
-    cuerpo = cuerpo.replace('<section class="card" id="dolares"', '<div class="bloque"><b>Datos de base</b><span>Lo que alimenta los cálculos de arriba: curvas, implícitos y series. Se consigue en otros lados; acá está para rastrear cada número.</span></div>\n<section class="card" id="dolares"', 1)
+    for sid in OCULTAS:
+        cuerpo = re.sub(rf'<section class="card" id="{sid}".*?</section>\n?', "", cuerpo, count=1, flags=re.S)
+    primera_base = next((i for i, _, e in SECCIONES if e.startswith("Datos de base") and i not in OCULTAS), None)
+    if primera_base:
+        cuerpo = cuerpo.replace(f'<section class="card" id="{primera_base}"', '<div class="bloque"><b>Datos de base</b><span>Lo que alimenta los cálculos '
+                                'de arriba: implícitos y series. Se consigue en otros lados; acá está para rastrear cada número.</span></div>\n'
+                                f'<section class="card" id="{primera_base}"', 1)
     hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM {rem["edicion"]}' if rem else "sin REM"
