@@ -3,10 +3,11 @@
 1. Curva soberana en dólares (TIR contra duration modificada).
 2. Dólar que espera el mercado (LECAP/BONCAP contra dollar linked).
 3. Inflación que espera el mercado (LECAP/BONCAP contra CER).
-4. ¿Quién le ganó a la inflación? (rendimientos.py).
+4. ¿Quién le ganó a la inflación? (rendimientos.py): selector con las 30 especies más operadas del día.
 5. Qué hizo la IA.
 El detalle de cada sección va detrás de un botón. Arma las secciones con las mismas funciones de dolares.py y
 pesos.py (no recalcula nada distinto) y las junta. La página técnica completa de actualizar.py queda en tecnico.html.
+Diseño: barra fija con navegación (marca la sección visible), tema claro/oscuro, una tarjeta por sección.
 
 Correr: python pagina.py  -> docs/index.html (o docs/preliminar.html con la rueda abierta)
 """
@@ -26,8 +27,64 @@ import rendimientos as RN
 BASE = Path(__file__).parent
 
 # Un solo script para todos los botones de dos opciones: cada grupo maneja solo sus propios gráficos.
-SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button').forEach(b=>b.onclick=()=>"
+SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button[data-g]').forEach(b=>b.onclick=()=>"
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
+
+SECCIONES = [("dolares", "Bonos en dólares", "Curva"), ("dolar", "Dólar esperado", "Dólar"), ("inflacion", "Inflación esperada", "Inflación"),
+             ("inflacion-vs", "¿Quién le ganó a la inflación?", "Comparador"), ("ia", "Qué hizo la IA", "IA")]
+
+ESTILO_UX = """
+:root{--bg:#f5f4f0;--card:#fff;--fg:#17171a;--mut:#6b6a72;--line:#e6e3dc;--hover:#f3f1ec;--gana:#2f8a4e;--pierde:#c8321e;--acento:#1f5fa8;--sombra:0 1px 2px rgba(20,20,30,.05),0 4px 16px rgba(20,20,30,.05)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111113;--card:#1a1a1d;--fg:#ececee;--mut:#9b9aa3;--line:#2c2c31;--hover:#222226;--gana:#4cba72;--pierde:#e8604c;--acento:#6ea6e6;--sombra:none}}
+:root[data-theme="dark"]{--bg:#111113;--card:#1a1a1d;--fg:#ececee;--mut:#9b9aa3;--line:#2c2c31;--hover:#222226;--gana:#4cba72;--pierde:#e8604c;--acento:#6ea6e6;--sombra:none}
+:root[data-theme="dark"]{--c1:#6ea6e6;--c2:#e48a52;--rem:#f2f2f2;--c3:#5cc282;--prom:#3d5f86}
+:root[data-theme="light"]{--c1:#1f5fa8;--c2:#b4541a;--rem:#111;--c3:#2f8a4e;--prom:#9cb7d8}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1080px;margin:0 auto;padding:0 16px 64px}
+.top{position:sticky;top:0;z-index:10;background:var(--bg);background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top-in{max-width:1080px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:16px}
+.marca{font-weight:700;font-size:15px;white-space:nowrap;color:var(--fg);text-decoration:none}.marca span{color:var(--acento)}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin:0;flex:1;min-width:0}.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:13.5px;padding:6px 11px;border:0;border-radius:8px;text-decoration:none;color:var(--mut);background:none;white-space:nowrap}
+.nav a:hover{color:var(--fg);background:var(--hover)}.nav a.on{color:var(--fg);background:var(--card);box-shadow:var(--sombra);font-weight:600}
+.tema{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;width:34px;height:32px;cursor:pointer;flex:none}
+@media (max-width:600px){.marca{display:none}}
+.hero{padding:40px 0 8px}
+.hero h1{font-size:clamp(26px,4.4vw,38px);line-height:1.15;letter-spacing:-.02em;margin:0 0 12px;max-width:820px}
+.intro{font-size:16.5px;color:var(--mut);max-width:760px;margin:0 0 16px}
+.meta{display:flex;flex-wrap:wrap;gap:8px}.meta span{font-size:12.5px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+.meta .vivo::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gana);margin-right:6px;vertical-align:1px}
+.mapa{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:24px 0 8px}
+.mapa a{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-decoration:none;color:var(--fg);box-shadow:var(--sombra);transition:transform .15s,border-color .15s}
+.mapa a:hover{transform:translateY(-2px);border-color:var(--acento)}
+.mapa small{display:block;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--acento);font-weight:600}.mapa b{font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px 28px 24px;margin:20px 0;box-shadow:var(--sombra);scroll-margin-top:70px}
+@media (max-width:600px){.card{padding:4px 16px 18px;border-radius:14px}}
+.card h2{border-top:0;margin:4px 0 6px;padding-top:0;font-size:22px;letter-spacing:-.01em}
+.card h3{font-size:16px;margin:26px 0 6px}
+.eti{display:inline-block;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--acento);font-weight:600;margin-top:20px}
+.lead{color:var(--mut);max-width:780px}
+.graf,.kpi{background:var(--bg);border-radius:12px}
+.toggle{border-radius:10px;background:var(--bg);padding:3px;gap:2px;border:1px solid var(--line);overflow:visible}
+.toggle button{border-radius:7px;background:none;color:var(--mut)}
+.toggle button.on{background:var(--card);color:var(--fg);box-shadow:var(--sombra);font-weight:600}
+.detalle summary{border-radius:10px;font-size:14px}
+table{font-variant-numeric:tabular-nums} th{text-transform:uppercase;letter-spacing:.03em;font-size:11px}
+.pie{margin:40px 0 0;padding:20px 0;border-top:1px solid var(--line);font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:8px 20px}
+.pie a{color:var(--mut)}
+"""
+
+SCRIPT_UX = """<script>(()=>{
+const r=document.documentElement,b=document.querySelector('.tema');
+const pon=t=>{r.dataset.theme=t;b.textContent=t==='dark'?'☀':'☾';try{localStorage.setItem('tema',t)}catch(e){}};
+let t=null;try{t=localStorage.getItem('tema')}catch(e){}
+pon(t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+b.onclick=()=>pon(r.dataset.theme==='dark'?'light':'dark');
+const links=[...document.querySelectorAll('.nav a')];
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.hash==='#'+e.target.id))}),{rootMargin:'-45% 0px -50% 0px'});
+document.querySelectorAll('section.card[id]').forEach(s=>io.observe(s));
+})()</script>"""
 
 
 def partes(pagina: str) -> tuple[str, str, list[tuple[str, str]]]:
@@ -40,6 +97,19 @@ def partes(pagina: str) -> tuple[str, str, list[tuple[str, str]]]:
     return estilo, trozos[0], secciones
 
 
+def en_tarjetas(cuerpo: str) -> str:
+    """Una tarjeta por cada <h2 id=...>; un <h2> sin id queda como subtítulo (h3) dentro de la tarjeta anterior."""
+    cuerpo = re.sub(r"<h2>(.*?)</h2>", r"<h3>\1</h3>", cuerpo, flags=re.S)
+    trozos = re.split(r'(?=<h2 id=")', cuerpo)
+    etiquetas = {i: e for i, _, e in SECCIONES}
+    out = trozos[0]
+    for t in trozos[1:]:
+        sid = re.match(r'<h2 id="([^"]+)"', t).group(1)
+        t = re.sub(r'<h2 id="[^"]+"', "<h2", t, count=1)
+        out += f'<section class="card" id="{sid}"><div class="eti">{etiquetas.get(sid, "")}</div>{t}</section>\n'
+    return out
+
+
 def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     est_d, _, sec_d = partes(D.armar(d, preliminar))
     est_p, cabeza_p, sec_p = partes(P.armar(d, ns, rem, preliminar, ia, res))
@@ -48,37 +118,43 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res) -> str:
     dolar_mercado = por_titulo.get("Dólar que espera el mercado", "")
     inflacion = por_titulo.get("Inflación que espera el mercado", "")
     ia_html = "".join(h for t, h in sec_p if t not in ("Dólar que espera el mercado", "Inflación que espera el mercado"))
+    ia_html = ia_html.replace("<h2>Qué hizo la IA", '<h2 id="ia">Qué hizo la IA', 1)
     curva_usd = "".join(h for _, h in sec_d)
     curva_usd = curva_usd.replace("<h2>Rendimiento contra duration</h2>", '<h2 id="dolares">Bonos en dólares: rendimiento contra duration</h2>', 1)
     dolar_mercado = dolar_mercado.replace("<h2>Dólar que espera", '<h2 id="dolar">Dólar que espera', 1)
     inflacion = inflacion.replace("<h2>Inflación que espera", '<h2 id="inflacion">Inflación que espera', 1)
     comparacion = RN.seccion()
+    cuerpo = en_tarjetas(parrafo + curva_usd + dolar_mercado + inflacion + comparacion + ia_html)
+    hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM del BCRA, edición {rem["edicion"]}' if rem else "REM no disponible"
     aviso = '<div class="aviso">Vista preliminar con precios de una rueda abierta: no es la versión publicada.</div>' if preliminar else ""
-    nav = ('<nav class="nav"><a href="#dolares">Bonos en dólares</a><a href="#dolar">Dólar esperado</a>'
-           '<a href="#inflacion">Inflación esperada</a>' + ('<a href="#inflacion-vs">¿Quién le ganó a la inflación?</a>' if comparacion else "") + "</nav>")
+    nav = "".join(f'<a href="#{i}">{n}</a>' for i, n, _ in SECCIONES if i in hay)
+    mapa = "".join(f'<a href="#{i}"><small>{e}</small><b>{n}</b></a>' for i, n, e in SECCIONES if i in hay)
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Curva soberana argentina</title>
+<title>Monitor de bonos argentinos</title>
+<meta name="description" content="Curva soberana, dólar e inflación que espera el mercado, y quién le ganó a la inflación. Se actualiza solo cada día hábil.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{est_p}
 {est_d}
 {RN.ESTILOS}
-.nav{{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}} .nav a{{font-size:13px;padding:5px 10px;border:1px solid var(--line);border-radius:16px;text-decoration:none;color:var(--fg);background:var(--card)}}
-h2[id]{{scroll-margin-top:12px}}
-.intro{{font-size:16px;max-width:760px;margin:10px 0 4px}}
-</style></head><body>{aviso}<main>
-<h1>Bonos argentinos: curvas y expectativas</h1>
-<p class="intro">Este monitor toma todos los días los precios de los bonos del Tesoro y del BCRA y calcula cuánto rinden, qué dólar y qué inflación espera el mercado, y cómo se comparan con lo que proyectan los economistas del REM.
-La IA lee las resoluciones del Boletín Oficial y los resultados de las licitaciones para cargar las condiciones de cada bono, y todos los números salen de fórmulas fijas que se controlan contra los textos oficiales.</p>
-<div class="mut">Precios de cierre del {cierre} (data912) · CER y dólar oficial: BCRA · {rem_txt} · se actualiza solo cada día hábil a las 19:30 · generado {datetime.now():%d/%m/%Y %H:%M}</div>
-{nav}
-{parrafo}
-{curva_usd}
-{dolar_mercado}
-{inflacion}
-{comparacion}
-{ia_html}
-</main>{SCRIPT}</body></html>"""
+{ESTILO_UX}
+</style></head><body>{aviso}
+<header class="top"><div class="top-in"><a class="marca" href="#">Monitor de bonos <span>AR</span></a><nav class="nav">{nav}</nav>
+<button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
+<main>
+<div class="hero">
+<h1>Qué dicen hoy los bonos argentinos sobre el dólar, la inflación y el riesgo</h1>
+<p class="intro">Todos los días toma los precios de los bonos del Tesoro y del BCRA y calcula cuánto rinden, qué dólar y qué inflación espera el mercado, y cómo se comparan con el REM.
+La IA lee las resoluciones del Boletín Oficial y los resultados de las licitaciones para cargar las condiciones de cada bono. Todos los números salen de fórmulas fijas que se controlan contra los textos oficiales.</p>
+<div class="meta"><span class="vivo">Cierre del {cierre}</span><span>Precios: data912</span><span>CER y dólar oficial: BCRA</span><span>{rem_txt}</span><span>Se actualiza solo cada día hábil, 19:30</span></div>
+<div class="mapa">{mapa}</div>
+</div>
+{cuerpo}
+<footer class="pie"><span>Generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="tecnico.html">Página técnica (todos los cálculos)</a>
+<a href="https://github.com/zagopereyra7-ui/curva-soberana">Código en GitHub</a><a href="https://github.com/zagopereyra7-ui/curva-soberana/blob/main/METODOLOGIA.md">Metodología</a></footer>
+</main>{SCRIPT}{SCRIPT_UX}</body></html>"""
 
 
 def main() -> None:

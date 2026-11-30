@@ -4,10 +4,14 @@ Ventanas alineadas con el último dato de inflación publicado (INDEC vía BCRA,
 octubre, los "últimos 12 meses" van del cierre de octubre del año anterior al cierre de octubre, y "en el año" del
 31/12 al cierre de octubre. Así la barra de la inflación y las inversiones miden exactamente lo mismo.
 
+Qué se compara: dólar oficial, MEP y cable, plazo fijo, bono CER y las 30 acciones y CEDEAR con más operaciones del
+día (data912 /live, se renueva en cada corrida diaria y queda en datos/mas_operados.json). En la página cada uno se
+elige con un botón y el gráfico se arma en el navegador con los datos que van adentro de la página.
+
 Todo en pesos y sin dividendos:
   - acciones y CEDEARs: precio de cierre (data912), ajustado por splits/cambios de ratio (saltos de un día de más
     de 40% que coinciden con una proporción entera, p. ej. SPY 3:1 en may-26, YPFD 10:1 en ago-26);
-  - dólar oficial: A3500 (BCRA, variable 5); dólar MEP: AL30 / AL30D;
+  - dólar oficial: A3500 (BCRA, variable 5); dólar MEP: AL30 / AL30D; dólar cable: AL30 / AL30C;
   - plazo fijo: tasa a 30 días (BCRA, variable 1207) renovando cada 30 días;
   - bono CER: TX28 con lo que pagó en el período (cupón y cuotas ajustados por CER), reinvertido sin interés.
 Correr: python rendimientos.py  (genera la sección; la usa pagina.py)
@@ -24,10 +28,6 @@ from pathlib import Path
 import instrumentos as I
 
 UA = {"User-Agent": "Mozilla/5.0"}
-ACCIONES_PANEL = ["GGAL", "YPFD", "PAMP", "BMA", "TXAR", "CEPU", "TGSU2", "LOMA", "BBAR", "CRES", "EDN", "TECO2",
-                  "SUPV", "COME", "BYMA", "METR", "TRAN", "ALUA", "VALO", "TGNO4", "CVH", "IRSA", "MIRG", "HARG"]
-CEDEARS = [("SPY", "S&P 500 (CEDEAR SPY)"), ("QQQ", "Nasdaq 100 (CEDEAR QQQ)")]
-FIJAS = [("GGAL", "Galicia (GGAL)"), ("YPFD", "YPF (YPFD)")]
 
 
 def _bajar(url: str):
@@ -104,6 +104,58 @@ def bono_cer(desde: date, hasta: date) -> tuple[float, str]:
     return ((p1 + pagos) / p0 - 1) * 100, f"precio + {pagos:,.1f} pesos cobrados por cada 100 (cupón y cuotas)".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+
+
+TOP_N = 30
+TOP_ARCHIVO = Path(__file__).parent / "datos" / "mas_operados.json"
+NOMBRES = {
+    "YPFD": "YPF", "GGAL": "Galicia", "BYMA": "BYMA", "PAMP": "Pampa Energía", "TXAR": "Ternium Argentina", "CEPU": "Central Puerto",
+    "TGSU2": "TGS", "ALUA": "Aluar", "SUPV": "Supervielle", "BMA": "Banco Macro", "EDN": "Edenor", "BBAR": "BBVA Argentina",
+    "LOMA": "Loma Negra", "TRAN": "Transener", "ECOG": "Ecogas", "VALO": "Grupo Valores", "TGNO4": "TGN", "METR": "Metrogas",
+    "CRES": "Cresud", "COME": "Comercial del Plata", "IRSA": "IRSA", "TECO2": "Telecom", "AGRO": "Agrometal", "BHIP": "Banco Hipotecario",
+    "CVH": "Cablevisión Holding", "MIRG": "Mirgor", "HARG": "Holcim Argentina", "A3": "A3 Mercados",
+    "NVDA": "Nvidia", "SPY": "S&P 500", "GOOGL": "Alphabet (Google)", "IBIT": "Bitcoin (ETF IBIT)", "SNDK": "SanDisk", "NU": "Nubank",
+    "QQQ": "Nasdaq 100", "MELI": "Mercado Libre", "MU": "Micron", "VIST": "Vista Energy", "EWZ": "Brasil (ETF EWZ)", "AMZN": "Amazon",
+    "GLD": "Oro (ETF GLD)", "BBD": "Banco Bradesco", "MSTR": "Strategy (MicroStrategy)", "XP": "XP Inc.", "KO": "Coca-Cola",
+    "META": "Meta", "TQQQ": "Nasdaq 100 x3 (TQQQ)", "AAPL": "Apple", "MSFT": "Microsoft", "ETHA": "Ethereum (ETF ETHA)",
+    "BRKB": "Berkshire Hathaway", "MCD": "McDonald's", "VALE": "Vale", "XLV": "Salud EE.UU. (ETF XLV)", "SATL": "Satellogic",
+    "TSLA": "Tesla", "AMD": "AMD", "IREN": "IREN", "JPM": "JPMorgan", "NFLX": "Netflix", "PBR": "Petrobras", "BABA": "Alibaba",
+    "INTC": "Intel", "WMT": "Walmart", "DISN": "Disney", "XLE": "Energía EE.UU. (ETF XLE)", "XLF": "Bancos EE.UU. (ETF XLF)",
+    "DIA": "Dow Jones (ETF DIA)", "ANT": "Anterix", "SPCX": "SPAC & New Issue ETF", "ARKK": "ARK Innovation", "UBER": "Uber",
+    "PLTR": "Palantir", "COIN": "Coinbase", "GOGLD": "Barrick (GOGLD)", "V": "Visa", "PYPL": "PayPal", "SHOP": "Shopify",
+}
+GRUPOS = [
+    {"id": "base", "nombre": "Dólar, plazo fijo y bono CER"},
+    {"id": "accion", "nombre": "Acciones argentinas más operadas"},
+    {"id": "cedear", "nombre": "CEDEAR más operados"},
+]
+
+
+def mas_operados() -> list[dict]:
+    """Las TOP_N acciones y CEDEAR con más operaciones del día (data912 /live). Se guardan en datos/mas_operados.json:
+    si data912 no responde se usa la última lista guardada. Se descartan las especies en dólares (sufijo D o C) cuando
+    existe la misma especie en pesos: son el mismo papel."""
+    try:
+        filas = []
+        for clase, grupo in (("arg_stocks", "accion"), ("arg_cedears", "cedear")):
+            datos = _bajar(f"https://data912.com/live/{clase}")
+            simbolos = {x["symbol"] for x in datos}
+            for x in datos:
+                s = x["symbol"]
+                if s[-1] in "DC" and s[:-1] in simbolos:
+                    continue
+                if x.get("q_op"):
+                    filas.append({"ticker": s, "grupo": grupo, "operaciones": int(x["q_op"])})
+        if len(filas) < TOP_N:
+            raise ValueError(f"solo {len(filas)} especies con operaciones")
+        top = sorted(filas, key=lambda f: -f["operaciones"])[:TOP_N]
+        TOP_ARCHIVO.write_text(json.dumps({"fecha": date.today().isoformat(), "especies": top}, ensure_ascii=False, indent=1), encoding="utf-8")
+        return top
+    except Exception as e:  # noqa: BLE001
+        print("más operados: uso la lista guardada,", e)
+        return json.loads(TOP_ARCHIVO.read_text(encoding="utf-8"))["especies"]
+
+
 def calcular() -> dict:
     inf, vs = ventanas()
     hasta_max = max(v["hasta"] for v in vs)
@@ -111,88 +163,110 @@ def calcular() -> dict:
     a3500 = I.serie_bcra(5, (desde_min - timedelta(days=15)).isoformat(), hasta_max.isoformat())
     al30, _ = historia("bonds", "AL30")
     al30d, _ = historia("bonds", "AL30D")
-    series = {}
-    for tk in ACCIONES_PANEL:
-        try:
-            series[("stocks", tk)] = historia("stocks", tk)
-        except Exception:  # noqa: BLE001
-            pass
-    for tk, _ in CEDEARS:
-        series[("cedears", tk)] = historia("cedears", tk)
+    al30c, _ = historia("bonds", "AL30C")
 
-    for v in vs:
-        a, b = v["desde"], v["hasta"]
-        rend = lambda s: (en(s, b) / en(s, a) - 1) * 100 if en(s, a) and en(s, b) else None
-        dentro = lambda aj: [t for d, t in aj if a < d <= b]   # solo los ajustes que caen en el período
-        items = [
-            {"nombre": "Dólar oficial (A3500)", "tipo": "dolar", "r": (I.valor_en(a3500, b) / I.valor_en(a3500, a) - 1) * 100, "nota": "BCRA"},
-            {"nombre": "Dólar MEP", "tipo": "dolar", "r": ((en(al30, b) / en(al30d, b)) / (en(al30, a) / en(al30d, a)) - 1) * 100,
-             "nota": "AL30 en pesos / AL30 en dólares"},
-            {"nombre": "Plazo fijo 30 días", "tipo": "pesos", "r": plazo_fijo(a, b), "nota": "tasa BCRA a 30 días, renovando"},
-        ]
+    def cociente(num, den):
+        return lambda a, b: ((en(num, b) / en(den, b)) / (en(num, a) / en(den, a)) - 1) * 100
+
+    items = [
+        {"id": "a3500", "nombre": "Dólar oficial", "grupo": "base", "nota": "A3500 del BCRA", "f": lambda a, b: (I.valor_en(a3500, b) / I.valor_en(a3500, a) - 1) * 100},
+        {"id": "mep", "nombre": "Dólar MEP", "grupo": "base", "nota": "AL30 en pesos ÷ AL30 en dólares", "f": cociente(al30, al30d)},
+        {"id": "ccl", "nombre": "Dólar cable (CCL)", "grupo": "base", "nota": "AL30 en pesos ÷ AL30 en dólares cable", "f": cociente(al30, al30c)},
+        {"id": "pf", "nombre": "Plazo fijo 30 días", "grupo": "base", "nota": "tasa del BCRA a 30 días, renovando cada 30 días", "f": plazo_fijo},
+        {"id": "tx28", "nombre": "Bono CER (TX28)", "grupo": "base", "nota": "", "f": bono_cer},
+    ]
+    top = mas_operados()
+    for t in top:
         try:
-            r, nota = bono_cer(a, b)
-            items.append({"nombre": "Bono CER (TX28)", "tipo": "pesos", "r": r, "nota": nota})
-        except Exception as e:  # noqa: BLE001
-            print("bono CER:", e)
-        for tk, nombre in CEDEARS:
-            s, aj = series[("cedears", tk)]
-            if rend(s) is not None:
-                items.append({"nombre": nombre, "tipo": "afuera", "r": rend(s), "nota": "en pesos (incluye la suba del dólar)" + ("; ajustado por " + ", ".join(dentro(aj)) if dentro(aj) else "")})
-        panel = {tk: (rend(series[("stocks", tk)][0]), dentro(series[("stocks", tk)][1])) for tk in ACCIONES_PANEL if ("stocks", tk) in series}
-        panel = {k: x for k, x in panel.items() if x[0] is not None}
-        for tk, nombre in FIJAS:
-            if tk in panel:
-                items.append({"nombre": nombre, "tipo": "accion", "r": panel[tk][0], "nota": "precio en pesos" + ("; ajustado por " + ", ".join(panel[tk][1]) if panel[tk][1] else "")})
-        if panel:
-            mejor = max(panel, key=lambda k: panel[k][0])
-            if mejor not in dict(FIJAS):
-                items.append({"nombre": f"{mejor}: la acción del panel líder que más subió", "tipo": "accion", "r": panel[mejor][0],
-                              "nota": f"la mejor de {len(panel)} acciones del panel líder" + ("; ajustado por " + ", ".join(panel[mejor][1]) if panel[mejor][1] else "")})
-            v["panel"] = sorted(((k, x[0]) for k, x in panel.items()), key=lambda kv: kv[1])
-        for it in items:
-            it["real"] = ((1 + it["r"] / 100) / (1 + v["inflacion"] / 100) - 1) * 100
-        v["items"] = sorted(items, key=lambda it: it["r"])
-    return {"ventanas": vs}
+            serie, aj = historia("stocks" if t["grupo"] == "accion" else "cedears", t["ticker"])
+        except Exception:  # noqa: BLE001
+            serie, aj = {}, []
+
+        def f(a, b, serie=serie, aj=aj):
+            p0, p1 = en(serie, a), en(serie, b)
+            if not (p0 and p1):
+                return None
+            dentro = [x for d, x in aj if a < d <= b]
+            return (p1 / p0 - 1) * 100, "ajustado por " + ", ".join(dentro) if dentro else ""
+
+        items.append({"id": t["ticker"], "nombre": NOMBRES.get(t["ticker"], t["ticker"]), "ticker": t["ticker"], "grupo": t["grupo"],
+                      "operaciones": t["operaciones"], "nota": "precio en pesos, sin dividendos" + (" (incluye la suba del dólar)" if t["grupo"] == "cedear" else ""), "f": f})
+
+    for it in items:
+        it["r"], it["extra"] = {}, {}
+        for v in vs:
+            try:
+                x = it["f"](v["desde"], v["hasta"])
+            except Exception as e:  # noqa: BLE001
+                print(it["nombre"], v["id"], e)
+                x = None
+            if isinstance(x, tuple):
+                x, extra = x
+                if extra:
+                    it["extra"][v["id"]] = extra
+            it["r"][v["id"]] = None if x is None or not math.isfinite(x) else round(x, 2)
+        del it["f"]
+    con_datos = [it for it in items if all(x is not None for x in it["r"].values())]   # "Lo básico" solo con especies que tienen todos los períodos
+    acciones = [it["id"] for it in con_datos if it["grupo"] == "accion"][:3]
+    cedears = [it["id"] for it in con_datos if it["grupo"] == "cedear"][:3]
+    basico = [it["id"] for it in items if it["grupo"] == "base"] + acciones + cedears
+    fecha_top = json.loads(TOP_ARCHIVO.read_text(encoding="utf-8"))["fecha"] if TOP_ARCHIVO.exists() else None
+    return {"ventanas": [{k: (x.isoformat() if isinstance(x, date) else x) for k, x in v.items()} for v in vs],
+            "items": items, "grupos": GRUPOS, "basico": basico, "fecha_top": fecha_top}
 
 
 def pct(v, dec=1) -> str:
     return "–" if v is None else f"{v:+.{dec}f}%".replace(".", ",")
 
 
-def svg(v: dict) -> str:
-    items, inf = v["items"], v["inflacion"]
-    W, H, ml, mr, mt, mb = 700, 360, 46, 10, 22, 92
-    vals = [it["r"] for it in items] + [inf, 0]
-    lo, hi = min(vals), max(vals)
-    pad = (hi - lo) * 0.12
-    lo, hi = lo - pad if lo < 0 else 0, hi + pad
-    Y = lambda x: mt + (hi - x) / (hi - lo) * (H - mt - mb)
-    bw = (W - ml - mr) / len(items)
-    g = [f'<svg viewBox="0 0 {W} {H}" class="graf" role="img" aria-label="Rendimiento contra inflación">']
-    paso = 10 if hi - lo <= 120 else 20 if hi - lo <= 250 else 50
-    t = math.ceil(lo / paso) * paso
-    while t <= hi:
-        g.append(f'<line x1="{ml}" x2="{W - mr}" y1="{Y(t):.1f}" y2="{Y(t):.1f}" class="grid"/>'
-                 f'<text x="{ml - 6}" y="{Y(t) + 4:.1f}" class="eje" text-anchor="end">{t:g}%</text>')
-        t += paso
-    g.append(f'<line x1="{ml}" x2="{W - mr}" y1="{Y(0):.1f}" y2="{Y(0):.1f}" class="cero"/>')
-    for i, it in enumerate(items):
-        x = ml + i * bw + bw * 0.16
-        w = bw * 0.68
-        y0, y1 = sorted((Y(0), Y(it["r"])))
-        cls = "gana" if it["r"] > inf else "pierde"
-        g.append(f'<rect x="{x:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{max(y1 - y0, 1):.1f}" rx="3" class="bar {cls}">'
-                 f'<title>{html.escape(it["nombre"])}: {pct(it["r"])} (real {pct(it["real"])})</title></rect>')
-        ty = Y(it["r"]) - 5 if it["r"] >= 0 else Y(it["r"]) + 13
-        g.append(f'<text x="{x + w / 2:.1f}" y="{ty:.1f}" class="val" text-anchor="middle">{pct(it["r"], 0)}</text>')
-        corto = html.escape(it["nombre"].split(":")[0].split(" (")[0])
-        cx, cy = x + w / 2, H - mb + 12
-        g.append(f'<text x="{cx:.1f}" y="{cy:.1f}" class="eje" text-anchor="end" transform="rotate(-35 {cx:.1f} {cy:.1f})">{corto}</text>')
-    g.append(f'<line x1="{ml}" x2="{W - mr}" y1="{Y(inf):.1f}" y2="{Y(inf):.1f}" class="infl"/>'
-             f'<text x="{ml + 4}" y="{Y(inf) - 6:.1f}" class="infl-t">inflación {pct(inf)}</text>')
-    g.append("</svg>")
-    return "".join(g)
+SCRIPT = r"""<script>(()=>{
+const D=JSON.parse(document.getElementById('rn-datos').textContent);
+const $=s=>document.querySelector(s), raiz=$('#rn');
+let per=D.ventanas[0].id, modo='nom';
+const elegidos=new Set(D.basico);
+const fmt=(v,d=1)=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(d).replace('.',',')+'%';
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function filtros(){
+  const v=D.ventanas.find(x=>x.id===per);
+  $('#rn-filtros').innerHTML=D.grupos.map(g=>{
+    const its=D.items.filter(i=>i.grupo===g.id);
+    return `<fieldset><legend>${g.nombre}<button type="button" class="rn-link" data-gr="${g.id}">${its.every(i=>elegidos.has(i.id))?'ninguno':'todos'}</button></legend><div class="chips">`+
+      its.map(i=>{const sin=i.r[per]==null;return `<label class="chip${sin?' sin':''}" title="${esc(i.nombre)}${i.ticker?' ('+i.ticker+')':''}${sin?': sin precio al inicio del período':''}">`+
+        `<input type="checkbox" value="${i.id}"${elegidos.has(i.id)?' checked':''}${sin?' disabled':''}><span>${esc(i.ticker||i.nombre)}</span></label>`}).join('')+'</div></fieldset>'}).join('');
+}
+function dibujar(){
+  const v=D.ventanas.find(x=>x.id===per), inf=v.inflacion;
+  const val=i=>modo==='nom'?i.r[per]:((1+i.r[per]/100)/(1+inf/100)-1)*100, ref=modo==='nom'?inf:0;
+  const its=D.items.filter(i=>elegidos.has(i.id)&&i.r[per]!=null).sort((a,b)=>val(b)-val(a));
+  const ganan=its.filter(i=>i.r[per]>inf).length;
+  const f=s=>s.split('-').reverse().join('/');
+  $('#rn-resumen').innerHTML=its.length?`<div class="rn-kpi"><span>Inflación</span><b>${fmt(inf)}</b><small>${f(v.desde)} al ${f(v.hasta)}</small></div>`+
+    `<div class="rn-kpi"><span>Le ganaron</span><b class="ok">${ganan} de ${its.length}</b><small>de las inversiones elegidas</small></div>`+
+    `<div class="rn-kpi"><span>La mejor</span><b>${esc(its[0].ticker||its[0].nombre)}</b><small>${fmt(its[0].r[per])} en pesos</small></div>`:'';
+  if(!its.length){$('#rn-barras').innerHTML='<p class="mut">Elegí al menos una inversión.</p>';return}
+  const vals=its.map(val).concat([ref,0]), lo=Math.min(...vals), hi=Math.max(...vals), pad=(hi-lo)*.04;
+  const x0=lo-(lo<0?pad:0), x1=hi+pad, X=x=>((x-x0)/(x1-x0)*100).toFixed(2)+'%';
+  $('#rn-barras').innerHTML=`<div class="rn-eje"><span></span><div class="rn-pista"><span class="rn-ref" style="left:${X(ref)}">${modo==='nom'?'inflación '+fmt(inf):'empata con la inflación'}</span></div></div>`+
+    its.map(i=>{const x=val(i), a=Math.min(x,0), b=Math.max(x,0), ok=i.r[per]>inf;
+    const nota=i.nota+(i.extra[per]?'; '+i.extra[per]:'')+(i.operaciones?'; '+i.operaciones.toLocaleString('es-AR')+' operaciones el '+f(D.fecha_top||''):'');
+    return `<div class="rn-fila" title="${esc(i.nombre+': '+fmt(i.r[per])+' en pesos, '+fmt(((1+i.r[per]/100)/(1+inf/100)-1)*100)+' contra la inflación. '+nota)}">`+
+      `<span class="rn-nom"><b>${esc(i.ticker||i.nombre)}</b>${i.ticker?'<small>'+esc(i.nombre)+'</small>':''}</span>`+
+      `<div class="rn-pista"><i class="rn-linea" style="left:${X(ref)}"></i><i class="rn-cero" style="left:${X(0)}"></i>`+
+      `<span class="rn-bar ${ok?'ok':'no'}" style="left:${X(a)};width:calc(${X(b)} - ${X(a)})"></span>`+
+      `<span class="rn-val" style="left:calc(${X(x>=0?b:a)} ${x>=0?'+ 6px':'- 6px'});${x>=0?'':'transform:translateX(-100%)'}">${fmt(x)}</span></div></div>`}).join('');
+}
+function todo(){filtros();dibujar()}
+raiz.addEventListener('change',e=>{if(e.target.type==='checkbox'){e.target.checked?elegidos.add(e.target.value):elegidos.delete(e.target.value);todo()}});
+raiz.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.gr){const its=D.items.filter(i=>i.grupo===b.dataset.gr&&i.r[per]!=null), todos=its.every(i=>elegidos.has(i.id));its.forEach(i=>todos?elegidos.delete(i.id):elegidos.add(i.id))}
+  else if(b.dataset.set){elegidos.clear();(b.dataset.set==='basico'?D.basico:b.dataset.set==='todo'?D.items.map(i=>i.id):[]).forEach(x=>elegidos.add(x))}
+  else if(b.dataset.per){per=b.dataset.per}
+  else if(b.dataset.modo){modo=b.dataset.modo}
+  else return;
+  raiz.querySelectorAll('[data-per],[data-modo]').forEach(x=>x.classList.toggle('on',x.dataset.per===per||x.dataset.modo===modo));
+  todo()});
+todo();
+})()</script>"""
 
 
 def seccion(datos: dict | None = None) -> str:
@@ -202,42 +276,75 @@ def seccion(datos: dict | None = None) -> str:
         print("rendimientos:", e)
         return ""
     vs = datos["ventanas"]
-    botones = "".join(f'<button type="button" data-g="r-{v["id"]}"{" class=on" if i == 0 else ""}>{v["nombre"]}</button>' for i, v in enumerate(vs))
-    graficos, tablas = "", ""
-    for i, v in enumerate(vs):
-        ganan = [it["nombre"].split(":")[0] for it in v["items"] if it["r"] > v["inflacion"]]
-        pierden = [it["nombre"].split(":")[0] for it in v["items"] if it["r"] <= v["inflacion"]]
-        lectura = (f'<p>Del {v["desde"]:%d/%m/%Y} al {v["hasta"]:%d/%m/%Y} la inflación fue <b>{pct(v["inflacion"])}</b>. '
-                   f'Le ganaron: {", ".join(ganan) or "ninguna"}. Perdieron contra la inflación: {", ".join(pierden) or "ninguna"}.</p>')
-        graficos += f'<div id="r-{v["id"]}"{"" if i == 0 else " hidden"}>{lectura}{svg(v)}</div>'
-        filas = "".join(f'<tr><td><b>{html.escape(it["nombre"])}</b></td><td class="n">{pct(it["r"])}</td><td class="n">{pct(it["real"])}</td>'
-                        f'<td class="mut">{html.escape(it["nota"])}</td></tr>' for it in reversed(v["items"]))
-        panel = ""
-        if v.get("panel"):
-            panel = ('<p class="mut">Todas las acciones del panel líder en el período: ' +
-                     ", ".join(f"{k} {pct(r, 0)}" for k, r in reversed(v["panel"])) + ".</p>")
-        tablas += (f'<h3>{v["nombre"]} ({v["desde"]:%d/%m/%Y} al {v["hasta"]:%d/%m/%Y}, inflación {pct(v["inflacion"])})</h3>'
-                   '<div class="tabla"><table><tr><th>Inversión</th><th class="n">Rendimiento en pesos</th><th class="n">Contra la inflación (real)</th><th>De dónde sale</th></tr>'
-                   f'{filas}</table></div>{panel}')
+    per = "".join(f'<button type="button" data-per="{v["id"]}"{" class=on" if i == 0 else ""}>{v["nombre"]}</button>' for i, v in enumerate(vs))
+    js = json.dumps(datos, ensure_ascii=False).replace("</", "<\\/")
+    fecha_top = date.fromisoformat(datos["fecha_top"]).strftime("%d/%m/%Y") if datos.get("fecha_top") else "–"
+    filas = []
+    for it in datos["items"]:
+        celdas = "".join(f'<td class="n">{pct(it["r"][v["id"]])}</td>' for v in vs)
+        filas.append(f'<tr><td><b>{html.escape(it.get("ticker") or it["nombre"])}</b> <span class="mut">{html.escape(it["nombre"] if it.get("ticker") else "")}</span></td>'
+                     f'{celdas}<td class="n">{it.get("operaciones", "") and f"{it["operaciones"]:,}".replace(",", ".")}</td><td class="mut">{html.escape(it["nota"])}</td></tr>')
+    cab = "".join(f'<th class="n">{v["nombre"]}</th>' for v in vs)
     return f"""<h2 id="inflacion-vs">¿Quién le ganó a la inflación?</h2>
-<p>Cuánto rindió en pesos cada inversión, ordenadas de menor a mayor. La línea es la inflación del mismo período: la barra verde le ganó, la roja perdió.
-Las fechas terminan en el último mes con inflación publicada por el INDEC, para comparar exactamente lo mismo.</p>
-<div class="toggle" role="group" aria-label="Período">{botones}</div>
-{graficos}
-<details class="detalle"><summary>Ver el detalle: rendimiento nominal y real</summary>
-{tablas}
-<p class="mut">"Real" = cuánto ganó o perdió por encima de la inflación: (1 + rendimiento) ÷ (1 + inflación) − 1. Acciones y CEDEARs: variación del precio
-sin dividendos, ajustada por splits. Los CEDEARs están en pesos, así que incluyen lo que subió el dólar.</p>
+<p class="lead">Cuánto rindió en pesos cada inversión contra la inflación del mismo período. Elegí qué comparar: el dólar, el plazo fijo, un bono CER y las
+{TOP_N} acciones y CEDEAR con más operaciones del día (la lista se renueva sola cada día hábil).</p>
+<div id="rn">
+<div class="rn-barra">
+<div class="toggle" role="group" aria-label="Período">{per}</div>
+<div class="toggle" role="group" aria-label="Medida"><button type="button" data-modo="nom" class="on">En pesos</button><button type="button" data-modo="real">Contra la inflación</button></div>
+<div class="rn-sets"><button type="button" data-set="basico">Lo básico</button><button type="button" data-set="todo">Todo</button><button type="button" data-set="nada">Nada</button></div>
+</div>
+<div id="rn-resumen" class="rn-kpis"></div>
+<div class="rn-cuerpo"><div id="rn-barras"></div><div id="rn-filtros"></div></div>
+</div>
+<script type="application/json" id="rn-datos">{js}</script>
+{SCRIPT}
+<details class="detalle"><summary>Ver la tabla completa y cómo se calcula</summary>
+<div class="tabla"><table><tr><th>Inversión</th>{cab}<th class="n">Operaciones</th><th>De dónde sale</th></tr>{"".join(filas)}</table></div>
+<p class="mut">Las fechas terminan en el último mes con inflación publicada por el INDEC, para comparar exactamente lo mismo. "Contra la inflación" = (1 + rendimiento) ÷ (1 + inflación) − 1.
+Acciones y CEDEAR: variación del precio en pesos sin dividendos, ajustada por splits y cambios de ratio. Los CEDEAR están en pesos, así que incluyen lo que subió el dólar.
+Más operados: cantidad de operaciones del {fecha_top} en BYMA (data912); no se cuentan los bonos porque su precio solo no mide lo que rindieron (pagan cupones y amortizan).
+Una especie sin precio al inicio del período aparece gris y no se puede elegir.</p>
 </details>"""
 
 
-ESTILOS = (".bar.gana{fill:#2f8a4e} .bar.pierde{fill:#c8321e} .val{fill:var(--fg);font-size:11px;font-weight:600}"
-           " .cero{stroke:var(--mut);stroke-width:1} .infl{stroke:var(--fg);stroke-width:2;stroke-dasharray:6 4}"
-           " .infl-t{fill:var(--fg);font-size:12px;font-weight:600}")
+ESTILOS = """
+#rn{margin-top:14px}
+.rn-barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.rn-sets{display:flex;gap:6px;margin-left:auto}
+.rn-sets button,.rn-link{font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:5px 12px}
+.rn-sets button:hover{border-color:var(--mut)}
+.rn-link{border:0;background:none;color:var(--c1);padding:0 0 0 8px;font-size:12px}
+.rn-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0}
+.rn-kpi{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px;display:flex;flex-direction:column}
+.rn-kpi span{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}.rn-kpi b{font-size:22px;font-weight:650}.rn-kpi b.ok{color:var(--gana)}
+.rn-kpi small{color:var(--mut);font-size:12px}
+.rn-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+@media (max-width:820px){.rn-cuerpo{grid-template-columns:1fr}#rn-filtros{order:-1}.rn-sets{margin-left:0}}
+#rn-filtros fieldset{border:0;padding:0;margin:0 0 14px}
+#rn-filtros legend{font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{position:relative;cursor:pointer}.chip input{position:absolute;opacity:0;pointer-events:none}
+.chip span{display:inline-block;font-size:12.5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);user-select:none}
+.chip input:checked+span{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.chip input:focus-visible+span{outline:2px solid var(--c1);outline-offset:2px}
+.chip.sin{cursor:not-allowed}.chip.sin span{opacity:.4;text-decoration:line-through}
+.rn-fila,.rn-eje{display:grid;grid-template-columns:minmax(84px,150px) 1fr;gap:10px;align-items:center}
+.rn-fila{min-height:34px;border-bottom:1px solid var(--line)}.rn-fila:hover{background:var(--hover)}
+.rn-nom{display:flex;flex-direction:column;line-height:1.15;font-size:13px;overflow:hidden}.rn-nom small{color:var(--mut);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn-pista{position:relative;height:30px;margin-right:62px}
+.rn-eje .rn-pista{height:22px}
+.rn-bar{position:absolute;top:8px;height:14px;border-radius:3px}.rn-bar.ok{background:var(--gana)}.rn-bar.no{background:var(--pierde)}
+.rn-val{position:absolute;top:6px;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;background:var(--card);padding:0 3px;border-radius:3px;z-index:1}
+.rn-linea{position:absolute;top:0;bottom:0;border-left:2px dashed var(--fg);opacity:.7}
+.rn-cero{position:absolute;top:0;bottom:0;border-left:1px solid var(--mut);opacity:.5}
+.rn-ref{position:absolute;bottom:2px;transform:translateX(-50%);font-size:12px;font-weight:600;white-space:nowrap;background:var(--card);padding:0 4px}
+"""
 
 
 if __name__ == "__main__":
-    for v in calcular()["ventanas"]:
+    d = calcular()
+    for v in d["ventanas"]:
         print(v["nombre"], v["desde"], v["hasta"], f"inflación {v['inflacion']:.1f}%")
-        for it in v["items"]:
-            print(f"   {it['r']:7.1f}%  real {it['real']:6.1f}%  {it['nombre']}  ({it['nota']})")
+        for it in sorted(d["items"], key=lambda i: -(i["r"][v["id"]] if i["r"][v["id"]] is not None else -999)):
+            print(f"   {pct(it['r'][v['id']]):>8}  {it['nombre']} {it['extra'].get(v['id'], '')}")

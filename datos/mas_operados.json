@@ -1,0 +1,155 @@
+{
+ "fecha": "2026-11-30",
+ "especies": [
+  {
+   "ticker": "YPFD",
+   "grupo": "accion",
+   "operaciones": 14112
+  },
+  {
+   "ticker": "NVDA",
+   "grupo": "cedear",
+   "operaciones": 10689
+  },
+  {
+   "ticker": "GGAL",
+   "grupo": "accion",
+   "operaciones": 10549
+  },
+  {
+   "ticker": "SPY",
+   "grupo": "cedear",
+   "operaciones": 7919
+  },
+  {
+   "ticker": "BYMA",
+   "grupo": "accion",
+   "operaciones": 7535
+  },
+  {
+   "ticker": "PAMP",
+   "grupo": "accion",
+   "operaciones": 6598
+  },
+  {
+   "ticker": "GOOGL",
+   "grupo": "cedear",
+   "operaciones": 5961
+  },
+  {
+   "ticker": "TXAR",
+   "grupo": "accion",
+   "operaciones": 4878
+  },
+  {
+   "ticker": "CEPU",
+   "grupo": "accion",
+   "operaciones": 4846
+  },
+  {
+   "ticker": "IBIT",
+   "grupo": "cedear",
+   "operaciones": 4798
+  },
+  {
+   "ticker": "TGSU2",
+   "grupo": "accion",
+   "operaciones": 4547
+  },
+  {
+   "ticker": "ALUA",
+   "grupo": "accion",
+   "operaciones": 4422
+  },
+  {
+   "ticker": "SUPV",
+   "grupo": "accion",
+   "operaciones": 4266
+  },
+  {
+   "ticker": "BMA",
+   "grupo": "accion",
+   "operaciones": 4209
+  },
+  {
+   "ticker": "EDN",
+   "grupo": "accion",
+   "operaciones": 4197
+  },
+  {
+   "ticker": "BBAR",
+   "grupo": "accion",
+   "operaciones": 4119
+  },
+  {
+   "ticker": "LOMA",
+   "grupo": "accion",
+   "operaciones": 3889
+  },
+  {
+   "ticker": "TRAN",
+   "grupo": "accion",
+   "operaciones": 3757
+  },
+  {
+   "ticker": "SNDK",
+   "grupo": "cedear",
+   "operaciones": 3659
+  },
+  {
+   "ticker": "ECOG",
+   "grupo": "accion",
+   "operaciones": 3602
+  },
+  {
+   "ticker": "VALO",
+   "grupo": "accion",
+   "operaciones": 3550
+  },
+  {
+   "ticker": "TGNO4",
+   "grupo": "accion",
+   "operaciones": 3333
+  },
+  {
+   "ticker": "METR",
+   "grupo": "accion",
+   "operaciones": 3319
+  },
+  {
+   "ticker": "CRES",
+   "grupo": "accion",
+   "operaciones": 3206
+  },
+  {
+   "ticker": "NU",
+   "grupo": "cedear",
+   "operaciones": 3024
+  },
+  {
+   "ticker": "QQQ",
+   "grupo": "cedear",
+   "operaciones": 2679
+  },
+  {
+   "ticker": "MELI",
+   "grupo": "cedear",
+   "operaciones": 2478
+  },
+  {
+   "ticker": "MU",
+   "grupo": "cedear",
+   "operaciones": 2411
+  },
+  {
+   "ticker": "VIST",
+   "grupo": "cedear",
+   "operaciones": 2386
+  },
+  {
+   "ticker": "EWZ",
+   "grupo": "cedear",
+   "operaciones": 2283
+  }
+ ]
+}
