@@ -130,7 +130,7 @@ ESTILOS = """
 #sim .uni.pre input{padding-left:22px;padding-right:9px}
 #sim .uni.pre em{left:9px;right:auto}
 #sim textarea{resize:vertical;min-height:38px;font-size:13.5px}
-#sim .sup{display:grid;grid-template-columns:minmax(0,1fr) 156px 26px;gap:8px;align-items:center;font-size:13.5px}
+#sim .sup{display:grid;grid-template-columns:minmax(0,1fr) 134px 22px;gap:8px;align-items:center;font-size:13.5px}
 #sim .sup small{display:block;color:var(--mut);font-size:11.5px}
 #sim .sub{margin-left:8px;padding-left:10px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:6px}
 #sim .add{border-style:dashed;color:var(--mut)}
@@ -179,6 +179,8 @@ ESTILOS = """
 #sim .ec.esdef .seg button.on{color:var(--sim-r)}
 #sim .ec.esdef{background:linear-gradient(var(--card),var(--card)) padding-box}
 #sim .sub small{font-size:12px;line-height:1.45}
+#sim details.cond{margin:2px 0 0}#sim details.cond summary{cursor:pointer;font-size:12.5px;color:var(--acento);padding:4px 0}
+#sim details.cond[open] summary{margin-bottom:6px}#sim details.cond .sup{margin:4px 0}
 #sim .aviso-p{color:#8a5a00;font-size:12.5px;min-height:1em}
 """
 
@@ -260,17 +262,19 @@ function bloqueDefault(e,j,a){const fdef=e.fdef||fechaDef(a);
   let h=`<div class="sub"><small class="mut">Cómo es el default</small>`+fila('Deja de pagar desde',inp(fdef,'','',`data-j="${j}" data-d="fdef" aria-label="Fecha del default"`,'date'),j);
   if(fd(fdef)>=venc(a))h+=`<small class="aviso-p">Este bono vence antes: lo cobrás completo.</small>`;
   if(a.tipo==='usd'){const c=condDe(e,a.ley),cm=(id,n,u)=>fila(n,inp(c[id],u,'',`data-j="${j}" data-c="${id}" aria-label="${n}"`),j);
-    h+=`<small class="mut">Condiciones para ${LEY[a.ley]}</small>`+
+    h+=`<details class="cond" data-j="${j}"><summary>Condiciones del canje (${LEY[a.ley]}): ${c.modo==='canje'?`quita ${nf(c.quitaK,0)}%, cupón ${nf(c.cup,1)}%, ${nf(c.plazo,0)} años`:`recupero ${nf(c.rec,0)}%`}</summary>`+
       fila('Qué te dan',`<select data-j="${j}" data-c="modo" aria-label="Tipo de reestructuración"><option value="canje" ${c.modo==='canje'?'selected':''}>Un bono nuevo</option><option value="simple" ${c.modo!=='canje'?'selected':''}>Un % del capital</option></select>`,j);
     if(c.modo==='canje')h+=cm('quitaK','Quita de capital','%')+cm('cup','Cupón nuevo','% año')+cm('gracia','Años sin amortizar','años')+cm('plazo','Plazo del bono nuevo','años')+cm('ysal','Rendimiento de salida','% año')+
       `<small class="mut">El bono nuevo vale <b>${nf(valorCanje(c),0)}</b> por cada 100 de capital a ${nf(c.ysal,1)}% (valor de recupero). En el resultado lo tenés hasta que vence.</small>`;
     else h+=cm('rec','Recupero','% capital');
+    h+='</details>';
   }else{const pz={...PESOS,...(e.pesos||{})};
     h+=fila('Te estiran los pagos',inp(pz.estira,'meses','',`data-j="${j}" data-p="estira" aria-label="Meses de estiramiento"`),j)+
        fila('Quita',inp(pz.quita,'%','',`data-j="${j}" data-p="quita" aria-label="Quita"`),j)+
        `<small class="mut">Como en el reperfilamiento de 2019: los pagos posteriores al default se corren esos meses, sin compensación.</small>`}
   return h+'</div>'}
 function escenarios(){const a=bono();barraProb();
+  const abiertos=new Set([...document.querySelectorAll('#sim-esc details.cond[open]')].map(d=>d.dataset.j));
   document.getElementById('sim-esc').innerHTML=st.esc.map((e,j)=>{
     const usados=Object.keys(e.v).filter(k=>VN[k]&&VN[k][4].includes(a.tipo));
     const filas=usados.map(k=>{const [id,n,u,pre]=VN[k];return fila(n,inp(e.v[k],u,pre,`data-j="${j}" data-v="${k}" aria-label="${n}"`),j,`<button type="button" class="x" data-j="${j}" data-del="${k}" aria-label="Quitar ${n}">×</button>`)}).join('');
@@ -279,10 +283,10 @@ function escenarios(){const a=bono();barraProb();
       <div class="ec-top"><input type="text" value="${esc(e.nombre)}" data-j="${j}" data-f="nombre" aria-label="Nombre del escenario">${st.esc.length>1?`<button type="button" class="x" data-quitar="${j}" aria-label="Quitar escenario">×</button>`:''}</div>
       <div class="seg" role="group" aria-label="Qué pasa con el bono"><button type="button" data-j="${j}" data-tipo="paga" class="${e.tipo!=='default'?'on':''}">Paga</button><button type="button" data-j="${j}" data-tipo="default" class="${e.tipo==='default'?'on':''}">Default</button></div>
       <div class="prob"><input type="range" min="0" max="100" step="1" value="${+e.prob||0}" data-j="${j}" data-f="prob" aria-label="Probabilidad">${inp(e.prob,'%','',`data-j="${j}" data-f="prob" min="0" max="100" aria-label="Probabilidad"`)}</div>
-      <textarea rows="1" placeholder="Motivo (opcional)" data-j="${j}" data-f="motivo" aria-label="Motivo">${esc(e.motivo)}</textarea>
       ${e.tipo==='default'?bloqueDefault(e,j,a):''}${filas}
       ${libres.length?`<select class="add" data-j="${j}" data-add="1" aria-label="Agregar supuesto"><option value="">+ Agregar supuesto…</option>${libres.map(v=>`<option value="${v[0]}">${v[1]}</option>`).join('')}</select>`:''}
     </div>`}).join('')+(st.esc.length<5?'<button type="button" class="nuevo" id="sim-nuevo">+ Agregar escenario</button>':'');
+  document.querySelectorAll('#sim-esc details.cond').forEach(d=>{if(abiertos.has(d.dataset.j))d.open=true});
   const V=venc(a),m=[];
   if(a.tipo!=='usd'||st.mon==='ars')m.push(['dólar MEP al '+fF(a.flujos[a.flujos.length-1][0]),'$ '+nf(mepMkt(V),0)]);
   if(a.tipo==='cer')m.push(['inflación',nf(N.infl,2)+'% por mes']);
@@ -354,32 +358,31 @@ const sel=document.getElementById('sim-bono');
 sel.innerHTML=Object.keys(TIPO).map(tp=>`<optgroup label="${TIPO[tp]}">`+A.filter(a=>a.tipo===tp).map(a=>`<option value="${a.id}">${a.nombre} · vence ${fF(a.vto)}</option>`).join('')+'</optgroup>').join('');
 sel.value=st.bono;document.getElementById('sim-monto').value=st.monto;
 raiz.querySelectorAll('[data-mon]').forEach(x=>x.classList.toggle('on',x.dataset.mon===st.mon));
-document.getElementById('sim-ej').innerHTML='<span class="mut">Empezar con:</span>'+[['def','Paga o reestructura'],['dolar','Dos precios del dólar'],['base','Paga todo']].map(([k,n])=>`<button type="button" class="chip" data-ej="${k}">${n}</button>`).join('');
+document.getElementById('sim-ej').innerHTML='<span class="mut">Ejemplos:</span>'+[['def','Paga o reestructura'],['dolar','Dos precios del dólar'],['base','Paga todo']].map(([k,n])=>`<button type="button" class="chip" data-ej="${k}">${n}</button>`).join('');
 todo();
 })()</script>"""
 
 
 def seccion(datos: dict) -> str:
-    return f"""<h2 id="simulador">Simulador: ¿gano o pierdo si lo tengo hasta que vence?</h2>
+    return f"""<h2 id="simulador">Un bono: ¿gano o pierdo si lo tengo hasta que vence?</h2>
 <div id="sim">
-<p class="lead">Elegí un bono y armá escenarios: en cada uno, si paga o hay default (y en qué condiciones), con la probabilidad que le asignes y los supuestos
-que te importen (dólar, inflación, tasa). Te dice cuánto ganás o perdés por año si lo comprás hoy y lo tenés hasta el final. Lo que no definas sale de lo que
-hoy descuenta el mercado.</p>
-<div class="paso"><i>1</i>El bono</div>
+<p class="lead">Para un bono puntual: armás tus escenarios y te dice cuánto ganás o perdés por año.</p>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí el bono, después armá 1 a 5 escenarios (¿paga o hay default?, con qué probabilidad). Podés arrancar con un ejemplo.</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto ganás o perdés por año en cada escenario y el promedio ponderado. Lo que no definas sale del mercado de hoy.</span></div></div>
+<div class="paso"><i>1</i>Elegí el bono</div>
 <div class="fila-h"><select id="sim-bono" aria-label="Bono"></select>
 <label>Invierto <span class="uni pre" style="display:inline-flex;width:150px"><input type="number" id="sim-monto" min="0" step="100" inputmode="decimal"><em>$</em></span></label>
 <div class="toggle" role="group" aria-label="Medir en"><button type="button" data-mon="usd">En dólares MEP</button><button type="button" data-mon="ars">En pesos</button></div></div>
 <div class="ficha" id="sim-ficha"></div>
-<div class="paso"><i>2</i>Tus escenarios</div>
+<div class="paso"><i>2</i>Armá tus escenarios</div>
 <div class="fila-h" id="sim-ej"></div>
 <div class="probbar" id="sim-pb" aria-hidden="true"></div><div class="aviso-p" id="sim-pw"></div>
 <div class="esc" id="sim-esc"></div>
 <p class="mercado" id="sim-merc"></p>
-<div class="paso"><i>3</i>Al vencimiento</div>
+<div class="paso"><i>3</i>Resultado si lo tenés hasta que vence</div>
 <div class="res" id="sim-res"></div>
 <div class="resumen" id="sim-sum"></div>
 <div class="ver" id="sim-tot"></div>
-<details class="detalle"><summary>Cómo se calcula</summary>
+<details class="nota"><summary>Cómo se calcula, fuentes y notas</summary>
 <ul class="mut">
 <li>Comprás hoy al precio de mercado y cobrás todos los pagos hasta el final. "Anual" es la TIR de lo que cobrás (si paga, coincide con la TIR de hoy);
 "total" es lo cobrado contra lo pagado. En los bonos en pesos, lo cobrado antes del final se reinvierte a la tasa supuesta.</li>

@@ -124,11 +124,12 @@ def seccion(datos: dict) -> str:
     if not datos.get("bonos"):
         return ""
     rng = lambda i, mn, mx, st, v, n: f'<label>{n} <output id="{i}-o"></output><input type="range" id="{i}" min="{mn}" max="{mx}" step="{st}" value="{v}"></label>'
-    return f"""<h2 id="herramientas">Bonos en dólares: tres preguntas que el precio no contesta solo</h2>
+    return f"""<h2 id="herramientas">Bonos en dólares: ¿qué pasa con cada bono si…?</h2>
 <div id="hu">
-<p class="lead">Mové los supuestos y mirá cómo queda cada bono. Todo se calcula en el navegador con los precios y flujos de hoy.</p>
-<div class="tabs" role="tablist"><button type="button" class="on" data-p="hu-re">¿Y si hay reestructuración?</button><button type="button" data-p="hu-ro">¿Y si el riesgo país va a…?</button><button type="button" data-p="hu-bc">¿Barato o caro para vos?</button></div>
+<p class="lead">Elegí una pregunta, mové los controles y mirá cómo queda toda la curva.</p>
+<div class="tabs" role="tablist"><button type="button" class="on" data-p="hu-re">…hay reestructuración</button><button type="button" data-p="hu-ro">…el riesgo país va a X</button><button type="button" data-p="hu-bc">…yo creo otra probabilidad de default</button></div>
 <div class="panel" id="hu-re">
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí cuándo deja de pagar y las condiciones del canje (quita, cupón, plazo).</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto gana o pierde cada bono contra su precio de hoy. Verde gana, rojo pierde.</span></div></div>
 <div class="ctr"><label>Deja de pagar desde<input type="date" id="re-f"></label>
 {rng("re-q", 0, 70, 1, 30, "Quita de capital (%)")}{rng("re-c", 0, 10, .25, 3, "Cupón del bono nuevo (%)")}
 {rng("re-g", 0, 8, 1, 3, "Años sin amortizar")}{rng("re-p", 3, 30, 1, 12, "Plazo del bono nuevo (años)")}{rng("re-y", 6, 25, .5, 12, "Rendimiento de salida (%)")}
@@ -136,10 +137,12 @@ def seccion(datos: dict) -> str:
 <div id="re-out"></div>
 </div>
 <div class="panel" id="hu-ro" hidden>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un riesgo país y una fecha.</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto ganaría cada bono si el riesgo país llega a ese nivel en esa fecha (cupones incluidos).</span></div></div>
 <div class="ctr">{rng("ro-rp", 200, 3000, 25, 600, "Riesgo país objetivo")}<label>En la fecha<input type="date" id="ro-f"></label></div>
 <div id="ro-out"></div>
 </div>
 <div class="panel" id="hu-bc" hidden>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Poné qué probabilidad de default por año creés vos y cuánto se recupera.</span></div><div><i>→</i><span><b>Qué ves</b>Qué bonos están baratos o caros para vos y su retorno esperado con tu probabilidad.</span></div></div>
 <div class="ctr">{rng("bc-p", 0, 50, 1, 10, "Tu probabilidad de default por año")}{rng("bc-r", 10, 70, 1, 40, "Recupero si hay default (% del capital)")}</div>
 <div id="bc-out"></div>
 </div>

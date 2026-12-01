@@ -40,10 +40,18 @@ BASE = Path(__file__).parent
 SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button[data-g]').forEach(b=>b.onclick=()=>"
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
 
-SECCIONES = [("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Análisis propio · 1"), ("herramientas", "Herramientas", "Análisis propio · 2"),
-             ("simulador", "Simulador", "Análisis propio · 3"), ("carry", "Carry", "Análisis propio · 4"), ("riesgo", "Riesgo país", "Análisis propio · 5"),
-             ("dolares", "Curva USD", "Datos de base · 1"), ("dolar", "Dólar", "Datos de base · 2"), ("inflacion", "Inflación", "Datos de base · 3"),
-             ("inflacion-vs", "Comparador", "Datos de base · 4"), ("historia", "Histórico", "Datos de base · 5"), ("ia", "Método", "Cómo se hace")]
+SECCIONES = [("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Análisis"), ("carry", "Carry", "Análisis"), ("riesgo", "Riesgo país", "Análisis"),
+             ("herramientas", "Bonos en dólares", "Simulador"), ("simulador", "Un bono", "Simulador"),
+             ("inflacion-vs", "Comparador", "Simulador"),
+             ("dolares", "Curva USD", "Datos"), ("dolar", "Dólar", "Datos"), ("inflacion", "Inflación", "Datos"),
+             ("historia", "Histórico", "Datos"), ("ia", "Método", "Cómo se hace")]
+# Pedido 01/12/2026: arriba se elige qué ver. Cada sección va a una sola vista (id, nombre, para qué sirve).
+VISTAS = [("analisis", "Análisis", "Qué descuentan hoy los precios y qué leo yo"),
+          ("simuladores", "Simuladores", "Mové tus supuestos y mirá qué pasa"),
+          ("datos", "Datos", "Implícitos, series históricas y cómo se calcula")]
+VISTA_DE = {"riesgo2027": "analisis", "carry": "analisis", "riesgo": "analisis",
+            "herramientas": "simuladores", "simulador": "simuladores", "inflacion-vs": "simuladores",
+            "dolares": "datos", "dolar": "datos", "inflacion": "datos", "historia": "datos", "ia": "datos"}
 # Secciones escondidas por ahora (pedido 30/11/2026): se siguen calculando, solo no se muestran. Para volver a mostrarlas, sacarlas de acá.
 OCULTAS = {"riesgo", "dolares"}
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
@@ -86,6 +94,20 @@ details.nota p{font-size:12.5px;color:var(--mut);line-height:1.6;margin:8px 0;ma
 .sim-cta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:10px 0 0;padding:11px 16px;border-radius:12px;border:1px solid var(--acento);color:var(--fg);text-decoration:none;background:var(--card)}
 .sim-cta b{font-size:15px;color:var(--acento)}.sim-cta span{font-size:13.5px;color:var(--mut)}.sim-cta:hover{background:var(--hover)}
 .nav a.nav-sim{color:var(--acento);font-weight:600}
+/* ---- vistas (01/12) ---- */
+.selector{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:22px 0 4px}
+.selector a{display:flex;flex-direction:column;gap:3px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);text-decoration:none;box-shadow:var(--sombra);transition:border-color .15s}
+.selector a b{font-size:17px}.selector a span{font-size:13px;color:var(--mut);line-height:1.4}
+.selector a:hover{border-color:var(--mut)}
+.selector a.on{border:2px solid var(--acento);padding:13px 17px}.selector a.on b{color:var(--acento)}
+@media (max-width:600px){.selector{gap:6px}.selector a{padding:10px}.selector a.on{padding:9px}.selector a b{font-size:15px}.selector a span{display:none}}
+.nav{justify-content:center}
+.vista[hidden]{display:none}
+.guia{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 16px}
+.guia>div{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:12px;background:var(--hover);font-size:13.5px;line-height:1.45}
+.guia i{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--acento);color:#fff;font-style:normal;font-size:12px;font-weight:700}
+.guia b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--acento);margin-bottom:1px}
+@media (max-width:600px){.guia{grid-template-columns:1fr}}
 :root{--bg:#f5f4f0;--card:#fff;--fg:#17171a;--mut:#6b6a72;--line:#e6e3dc;--hover:#f3f1ec;--gana:#2f8a4e;--pierde:#c8321e;--acento:#1f5fa8;--sombra:0 1px 2px rgba(20,20,30,.05),0 4px 16px rgba(20,20,30,.05)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111113;--card:#1a1a1d;--fg:#ececee;--mut:#9b9aa3;--line:#2c2c31;--hover:#222226;--gana:#4cba72;--pierde:#e8604c;--acento:#6ea6e6;--sombra:none}}
 :root[data-theme="dark"]{--bg:#111113;--card:#1a1a1d;--fg:#ececee;--mut:#9b9aa3;--line:#2c2c31;--hover:#222226;--gana:#4cba72;--pierde:#e8604c;--acento:#6ea6e6;--sombra:none}
@@ -138,9 +160,16 @@ const pon=t=>{r.dataset.theme=t;b.textContent=t==='dark'?'☀':'☾';try{localSt
 let t=null;try{t=localStorage.getItem('tema')}catch(e){}
 pon(t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
 b.onclick=()=>pon(r.dataset.theme==='dark'?'light':'dark');
-const links=[...document.querySelectorAll('.nav a')];
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.hash==='#'+e.target.id))}),{rootMargin:'-45% 0px -50% 0px'});
-document.querySelectorAll('section.card[id]').forEach(s=>io.observe(s));
+// Vistas: Análisis / Simuladores / Datos. El link (#vista o #sección) decide cuál se muestra.
+const vistas=[...document.querySelectorAll('.vista')],botones=[...document.querySelectorAll('[data-vista]')];
+const mostrar=(v,ir)=>{vistas.forEach(x=>x.hidden=x.id!=='v-'+v);botones.forEach(x=>x.classList.toggle('on',x.dataset.vista===v));
+  dispatchEvent(new Event('resize'));if(ir){const el=document.getElementById(ir);if(el)el.scrollIntoView()}};
+const desdeHash=()=>{const h=decodeURIComponent(location.hash.slice(1));if(!h){mostrar('analisis');return}
+  if(document.getElementById('v-'+h)){mostrar(h);return}
+  const el=document.getElementById(h),v=el&&el.closest('.vista');mostrar(v?v.id.slice(2):'analisis',v?h:null)};
+botones.forEach(b=>b.onclick=e=>{e.preventDefault();history.pushState(null,'','#'+b.dataset.vista);mostrar(b.dataset.vista);
+  const s=document.querySelector('.selector');if(s&&scrollY>s.offsetTop)s.scrollIntoView()});
+addEventListener('hashchange',desdeHash);addEventListener('popstate',desdeHash);desdeHash();
 })()</script>"""
 
 
@@ -161,7 +190,6 @@ LEADS = {
     "dolar": "Dólar oficial que descuentan los bonos en pesos, contra el REM y el techo de la banda.",
     "inflacion": "Inflación que descuenta la tasa fija contra los bonos CER, comparada con el REM.",
     "carry": "Hasta qué dólar conviene la tasa fija y qué TAMAR espera el mercado.",
-    "simulador": "Elegí un bono, armá escenarios de pago o default y mirá cuánto ganás o perdés por año si lo tenés hasta que vence.",
     "inflacion-vs": "Retorno total en pesos contra la inflación: dólar, tasas, CER y las 30 especies más operadas del día.",
     "historia": "Serie diaria de cada indicador de la página; desde 2020 cuando hay precios públicos.",
 }
@@ -427,16 +455,17 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
     cuerpo = en_tarjetas(parrafo + riesgo2027 + herramientas + simulador + seccion_carry + riesgo + curva_usd + dolar_mercado + inflacion + comparacion + historia + ia_html)
     for sid in OCULTAS:
         cuerpo = re.sub(rf'<section class="card" id="{sid}".*?</section>\n?', "", cuerpo, count=1, flags=re.S)
-    primera_base = next((i for i, _, e in SECCIONES if e.startswith("Datos de base") and i not in OCULTAS), None)
-    if primera_base:
-        cuerpo = cuerpo.replace(f'<section class="card" id="{primera_base}"', '<div class="bloque"><b>Datos de base</b><span>Lo que alimenta los cálculos '
-                                'de arriba: implícitos y series. Se consigue en otros lados; acá está para rastrear cada número.</span></div>\n'
-                                f'<section class="card" id="{primera_base}"', 1)
-    hay = set(re.findall(r'<section class="card" id="([^"]+)"', cuerpo))
+    # Cada tarjeta a su vista, en el orden de SECCIONES (lo que no es tarjeta queda arriba de Análisis)
+    tarjetas = dict(re.findall(r'(?s)<section class="card" id="([^"]+)"(.*?</section>\n?)', cuerpo))
+    suelto = re.sub(r'(?s)<section class="card" id="[^"]+".*?</section>\n?', "", cuerpo).strip()
+    en_vista = {v: "".join(f'<section class="card" id="{i}"{tarjetas[i]}' for i, _, _ in SECCIONES
+                           if i in tarjetas and VISTA_DE.get(i, "datos") == v) for v, _, _ in VISTAS}
     cierre = date.fromisoformat(d["cierre"]).strftime("%d/%m/%Y")
     rem_txt = f'REM {rem["edicion"]}' if rem else "sin REM"
     aviso = '<div class="aviso">Vista preliminar con precios de una rueda abierta: no es la versión publicada.</div>' if preliminar else ""
-    nav = "".join(f'<a href="#{i}">{n}</a>' for i, n, _ in SECCIONES if i in hay)
+    nav = "".join(f'<a href="#{v}" data-vista="{v}">{n}</a>' for v, n, _ in VISTAS)
+    selector = '<nav class="selector" aria-label="Qué querés ver">' + "".join(
+        f'<a href="#{v}" data-vista="{v}"><b>{n}</b><span>{t}</span></a>' for v, n, t in VISTAS) + '</nav>'
     mapa = portada
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor de bonos argentinos</title>
@@ -460,11 +489,15 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
 <h1>Monitor de deuda soberana argentina</h1>
 <p class="intro">Qué descuentan hoy los precios de la deuda argentina. Se actualiza solo cada rueda.</p>
 <div class="meta"><span class="vivo">{"Precios en vivo del " + cierre + " (rueda abierta)" if (preliminar or en_vivo) else "Cierre del " + cierre}</span><span>data912 · BCRA · JP Morgan · {rem_txt}</span><span>Por <a href="{AUTOR[1]}">{AUTOR[0]}</a></span></div>
-<!--SALUD--><div class="mapa">{mapa}</div>
-<a class="sim-cta" href="#herramientas"><b>Probá tus supuestos</b><span>Reestructuración de toda la curva, riesgo país objetivo, barato o caro para vos, y el simulador de un bono ↓</span></a>
-{nota}
+<!--SALUD-->
+{selector}
 </div>
-{cuerpo}
+<div class="vista" id="v-analisis"><div class="mapa">{mapa}</div>
+{nota}
+{suelto}
+{en_vista["analisis"]}</div>
+<div class="vista" id="v-simuladores" hidden>{en_vista["simuladores"]}</div>
+<div class="vista" id="v-datos" hidden>{en_vista["datos"]}</div>
 <footer class="pie"><span>Hecho por <a href="{AUTOR[1]}">{AUTOR[0]}</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="tecnico.html">Página técnica (todos los cálculos)</a>
 <a href="https://github.com/zagopereyra7-ui/curva-soberana">Código en GitHub</a><a href="https://github.com/zagopereyra7-ui/curva-soberana/blob/main/METODOLOGIA.md">Metodología</a></footer>
 </main>{SCRIPT}{SCRIPT_UX}</body></html>"""
