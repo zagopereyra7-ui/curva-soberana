@@ -29,6 +29,7 @@ import default_implicito as DI
 import carry as CA
 import herramientas_usd as HU
 import sostenibilidad as SO
+import tesoro as TZ
 
 CARGA = ("<script>window.cargarDatos=id=>{const el=document.getElementById(id);return el.dataset.src?"
          "fetch(el.dataset.src).then(r=>r.json()):Promise.resolve(JSON.parse(el.textContent))}</script>")
@@ -43,7 +44,7 @@ SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelect
 
 SECCIONES = [("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Datos"), ("carry", "Carry", "Análisis"), ("riesgo", "Riesgo país", "Análisis"),
              ("herramientas", "Bonos en dólares", "Simulador"), ("simulador", "Un bono", "Simulador"),
-             ("inflacion-vs", "Comparador", "Simulador"), ("sostenibilidad", "Deuda pública", "Finanzas públicas"),
+             ("inflacion-vs", "Comparador", "Simulador"), ("sostenibilidad", "Deuda pública", "Finanzas públicas"), ("tesoro", "¿Le alcanza?", "Finanzas públicas"),
              ("dolares", "Curva USD", "Datos"), ("dolar", "Dólar", "Datos"), ("inflacion", "Inflación", "Datos"),
              ("historia", "Histórico", "Datos"), ("ia", "Método", "Cómo se hace")]
 # Pedido 01/12/2026: arriba se elige qué ver. Cada sección va a una sola vista (id, nombre, para qué sirve).
@@ -52,7 +53,7 @@ VISTAS = [("simuladores", "Simuladores", "Mové tus supuestos y mirá qué pasa"
           ("publicas", "Finanzas públicas", "¿La deuda sube o baja? Probá tus supuestos"),
           ("datos", "Datos", "Implícitos, series históricas y cómo se calcula")]
 VISTA_DE = {"riesgo2027": "datos", "carry": "datos", "riesgo": "datos",
-            "herramientas": "simuladores", "simulador": "simuladores", "inflacion-vs": "simuladores", "sostenibilidad": "publicas",
+            "herramientas": "simuladores", "simulador": "simuladores", "inflacion-vs": "simuladores", "sostenibilidad": "publicas", "tesoro": "publicas",
             "dolares": "datos", "dolar": "datos", "inflacion": "datos", "historia": "datos", "ia": "datos"}
 # Secciones escondidas por ahora (pedido 30/11/2026): se siguen calculando, solo no se muestran. Para volver a mostrarlas, sacarlas de acá.
 OCULTAS = {"riesgo", "dolares", "carry"}
@@ -441,11 +442,19 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
         print("simulador:", e)
         simulador, herramientas = "", ""
         sim_datos = None
+    so_datos = None
     try:
-        sostenib = SO.seccion(SO.exportar(sim_datos))
+        so_datos = SO.exportar(sim_datos)
+        sostenib = SO.seccion(so_datos)
     except Exception as e:  # noqa: BLE001
         print("sostenibilidad:", e)
         sostenib = ""
+    try:   # ¿Le alcanza al Tesoro?: pagos en dólares de los próximos 12 meses
+        xl = sorted((BASE / "datos" / "fuentes").glob("deuda_publica_*.xlsx"), key=lambda q: q.stat().st_mtime)[-1]
+        tesoro = TZ.seccion(TZ.calcular(sim_datos, xl, (so_datos or {}).get("reservas"))) if sim_datos else ""
+    except Exception as e:  # noqa: BLE001
+        print("tesoro:", e)
+        tesoro = ""
     tiles = []
     if rp:
         sr = rp["serie"]
@@ -460,7 +469,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
         tiles.insert(1, ("riesgo2027", f"Default por año en {rs['tramo']}", DI.rango(rs["despues_r25"], rs["despues"]),
                          f'implícito, ley arg., recupero 25–40% · con el gobierno actual {DI.rango(rs["antes_r25"], rs["antes"])}'))
     portada = "".join(f'<a href="#{i}" class="tile"><small>{t}</small><b>{v}</b><span>{sub}</span></a>' for i, t, v, sub in tiles)
-    cuerpo = en_tarjetas(parrafo + riesgo2027 + herramientas + simulador + sostenib + seccion_carry + riesgo + curva_usd + dolar_mercado + inflacion + comparacion + historia + ia_html)
+    cuerpo = en_tarjetas(parrafo + riesgo2027 + herramientas + simulador + sostenib + tesoro + seccion_carry + riesgo + curva_usd + dolar_mercado + inflacion + comparacion + historia + ia_html)
     for sid in OCULTAS:
         cuerpo = re.sub(rf'<section class="card" id="{sid}".*?</section>\n?', "", cuerpo, count=1, flags=re.S)
     # Cada tarjeta a su vista, en el orden de SECCIONES (lo que no es tarjeta queda arriba de Análisis)
@@ -489,6 +498,7 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
 {HU.ESTILOS}
 {SIM.ESTILOS}
 {SO.ESTILOS}
+{TZ.ESTILOS}
 {ESTILO_UX}
 </style></head><body>{aviso}
 <header class="top"><div class="top-in"><a class="marca" href="#">Monitor de bonos <span>AR</span></a><nav class="nav">{nav}</nav>
