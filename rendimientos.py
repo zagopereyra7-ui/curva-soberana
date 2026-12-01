@@ -249,6 +249,20 @@ def mas_operados() -> list[dict]:
         return json.loads(TOP_ARCHIVO.read_text(encoding="utf-8"))["especies"]
 
 
+def oro_usd() -> dict[date, float]:
+    """Onza de oro en dólares (futuro GC=F, Yahoo), cierre diario."""
+    r = _bajar("https://query1.finance.yahoo.com/v8/finance/chart/GC%3DF?range=10y&interval=1d")["chart"]["result"][0]
+    return {date.fromtimestamp(t): c for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]) if c}
+
+
+def _seguro(f) -> dict:
+    try:
+        return f()
+    except Exception as e:  # noqa: BLE001
+        print('oro:', e)
+        return {}
+
+
 def uva(desde: date, hasta: date) -> float:
     s = I.serie_bcra(31, (desde - timedelta(days=10)).isoformat(), hasta.isoformat())
     return (I.valor_en(s, hasta) / I.valor_en(s, desde) * (1.01 ** ((hasta - desde).days / 365)) - 1) * 100
@@ -274,6 +288,8 @@ def calcular() -> dict:
         {"id": "caucion", "nombre": "Caución a 1 día", "grupo": "base", "nota": "tasa de pases entre terceros a 1 día (BCRA), renovando todos los días", "f": caucion},
         {"id": "lecap", "nombre": "LECAP/BONCAP", "grupo": "base", "nota": "tasa fija, la más corta que cubre todo el período; sin historia pública de precios: se usan los propios, guardados desde el 06/11/2026", "f": tasa_fija},
         {"id": "tx28", "nombre": f"Bono CER ({boncer_vigente()[0]})", "grupo": "base", "nota": "", "f": bono_cer},
+        {"id": "oro", "nombre": "Oro", "grupo": "base", "nota": "onza de oro en dólares (futuro GC=F, Yahoo) pasada a pesos al dólar cable (AL30/AL30C)",
+         "f": (lambda g: lambda a, b: ((en(g, b) * en(al30, b) / en(al30c, b)) / (en(g, a) * en(al30, a) / en(al30c, a)) - 1) * 100)(_seguro(oro_usd))},
         {"id": "uva", "nombre": "Plazo fijo UVA (aprox.)", "grupo": "base", "nota": "evolución de la UVA (BCRA, variable 31) + 1% anual, lo que suele pagar un plazo fijo UVA", "f": uva},
     ]
     top = mas_operados()
@@ -329,7 +345,10 @@ def pct(v, dec=1) -> str:
 SCRIPT = r"""<script>(()=>{
 const D=JSON.parse(document.getElementById('rn-datos').textContent);
 const $=s=>document.querySelector(s), raiz=$('#rn');
-let per=D.ventanas[0].id, modo='nom';
+let per=D.ventanas[0].id, modo='nom', refId='inf';
+// 01/12/2026: la referencia se elige (inflación, dólar oficial, CCL, oro, plazo fijo, cualquier inversión de la lista)
+const ART={a3500:'al dólar oficial',mep:'al dólar MEP',ccl:'al dólar cable',oro:'al oro',pf:'al plazo fijo',uva:'al plazo fijo UVA',caucion:'a la caución',lecap:'a la LECAP',tx28:'al bono CER'};
+const bench=v=>{const i=refId==='inf'?null:D.items.find(x=>x.id===refId);if(!i)return {nombre:'la inflación',frase:'a la inflación',corto:'Inflación',r:v.inflacion};return {nombre:i.nombre,frase:ART[i.id]||('a '+i.nombre),corto:i.ticker||i.nombre,r:i.r[per]}};
 const elegidos=new Set(D.basico);
 const fmt=(v,d=1)=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(d).replace('.',',')+'%';
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -342,28 +361,30 @@ function filtros(){
         `<input type="checkbox" value="${i.id}"${elegidos.has(i.id)?' checked':''}${sin?' disabled':''}><span>${esc(i.ticker||i.nombre)}</span></label>`}).join('')+'</div></fieldset>'}).join('');
 }
 function dibujar(){
-  const v=D.ventanas.find(x=>x.id===per), inf=v.inflacion;
+  const v=D.ventanas.find(x=>x.id===per), B=bench(v), inf=B.r;
+  document.querySelectorAll('.rn-quien').forEach(x=>x.textContent=B.frase);
+  if(inf==null){$('#rn-resumen').innerHTML='';$('#rn-barras').innerHTML=`<p class="mut">${esc(B.nombre)} no tiene precio al inicio de este período: elegí otro período u otra referencia.</p>`;return}
   const val=i=>modo==='nom'?i.r[per]:((1+i.r[per]/100)/(1+inf/100)-1)*100, ref=modo==='nom'?inf:0;
-  const its=D.items.filter(i=>elegidos.has(i.id)&&i.r[per]!=null).sort((a,b)=>val(b)-val(a));
+  const its=D.items.filter(i=>elegidos.has(i.id)&&i.r[per]!=null&&i.id!==refId).sort((a,b)=>val(b)-val(a));
   const ganan=its.filter(i=>i.r[per]>inf).length;
   const f=s=>s.split('-').reverse().join('/');
-  $('#rn-resumen').innerHTML=its.length?`<div class="rn-kpi"><span>Inflación</span><b>${fmt(inf)}</b><small>${f(v.desde)} al ${f(v.hasta)}</small></div>`+
+  $('#rn-resumen').innerHTML=its.length?`<div class="rn-kpi"><span>${esc(B.corto)}</span><b>${fmt(inf)}</b><small>${f(v.desde)} al ${f(v.hasta)}</small></div>`+
     `<div class="rn-kpi"><span>Le ganaron</span><b class="ok">${ganan} de ${its.length}</b><small>de las inversiones elegidas</small></div>`+
     `<div class="rn-kpi"><span>La mejor</span><b>${esc(its[0].ticker||its[0].nombre)}</b><small>${fmt(its[0].r[per])} en pesos</small></div>`:'';
   if(!its.length){$('#rn-barras').innerHTML='<p class="mut">Elegí al menos una inversión.</p>';return}
   const vals=its.map(val).concat([ref,0]), lo=Math.min(...vals), hi=Math.max(...vals), pad=(hi-lo)*.04;
   const x0=lo-(lo<0?pad:0), x1=hi+pad, X=x=>((x-x0)/(x1-x0)*100).toFixed(2)+'%';
-  $('#rn-barras').innerHTML=`<div class="rn-eje"><span></span><div class="rn-pista"><span class="rn-ref" style="left:${X(ref)}">${modo==='nom'?'inflación '+fmt(inf):'empata con la inflación'}</span></div></div>`+
+  $('#rn-barras').innerHTML=`<div class="rn-eje"><span></span><div class="rn-pista"><span class="rn-ref" style="left:${X(ref)}">${modo==='nom'?esc(B.corto)+' '+fmt(inf):'empata con '+esc(B.nombre)}</span></div></div>`+
     its.map(i=>{const x=val(i), a=Math.min(x,0), b=Math.max(x,0), ok=i.r[per]>inf;
     const nota=i.nota+(i.extra[per]?'; '+i.extra[per]:'')+(i.operaciones?'; '+i.operaciones.toLocaleString('es-AR')+' operaciones el '+f(D.fecha_top||''):'');
-    return `<div class="rn-fila" title="${esc(i.nombre+': '+fmt(i.r[per])+' en pesos, '+fmt(((1+i.r[per]/100)/(1+inf/100)-1)*100)+' contra la inflación. '+nota)}">`+
+    return `<div class="rn-fila" title="${esc(i.nombre+': '+fmt(i.r[per])+' en pesos, '+fmt(((1+i.r[per]/100)/(1+inf/100)-1)*100)+' contra '+B.nombre+'. '+nota)}">`+
       `<span class="rn-nom"><b>${esc(i.ticker||i.nombre)}</b>${i.ticker?'<small>'+esc(i.nombre)+'</small>':''}</span>`+
       `<div class="rn-pista"><i class="rn-linea" style="left:${X(ref)}"></i><i class="rn-cero" style="left:${X(0)}"></i>`+
       `<span class="rn-bar ${ok?'ok':'no'}" style="left:${X(a)};width:calc(${X(b)} - ${X(a)})"></span>`+
       `<span class="rn-val" style="left:calc(${X(x>=0?b:a)} ${x>=0?'+ 6px':'- 6px'});${x>=0?'':'transform:translateX(-100%)'}">${fmt(x)}</span></div></div>`}).join('');
 }
 function todo(){filtros();dibujar()}
-raiz.addEventListener('change',e=>{if(e.target.type==='checkbox'){e.target.checked?elegidos.add(e.target.value):elegidos.delete(e.target.value);todo()}});
+raiz.addEventListener('change',e=>{if(e.target.id==='rn-ref'){refId=e.target.value;dibujar();return}if(e.target.type==='checkbox'){e.target.checked?elegidos.add(e.target.value):elegidos.delete(e.target.value);todo()}});
 raiz.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.gr){const its=D.items.filter(i=>i.grupo===b.dataset.gr&&i.r[per]!=null), todos=its.every(i=>elegidos.has(i.id));its.forEach(i=>todos?elegidos.delete(i.id):elegidos.add(i.id))}
   else if(b.dataset.set){elegidos.clear();(b.dataset.set==='basico'?D.basico:b.dataset.set==='todo'?D.items.map(i=>i.id):[]).forEach(x=>elegidos.add(x))}
@@ -372,6 +393,7 @@ raiz.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)retur
   else return;
   raiz.querySelectorAll('[data-per],[data-modo]').forEach(x=>x.classList.toggle('on',x.dataset.per===per||x.dataset.modo===modo));
   todo()});
+const sel=$('#rn-ref');sel.innerHTML='<option value="inf">La inflación</option>'+D.grupos.map(g=>`<optgroup label="${esc(g.nombre)}">`+D.items.filter(i=>i.grupo===g.id).map(i=>`<option value="${i.id}">${esc(i.nombre)}${i.ticker&&i.ticker!==i.nombre?' ('+i.ticker+')':''}</option>`).join('')+'</optgroup>').join('');
 todo();
 })()</script>"""
 
@@ -392,13 +414,14 @@ def seccion(datos: dict | None = None) -> str:
         filas.append(f'<tr><td><b>{html.escape(it.get("ticker") or it["nombre"])}</b> <span class="mut">{html.escape(it["nombre"] if it.get("ticker") else "")}</span></td>'
                      f'{celdas}<td class="n">{it.get("operaciones", "") and f"{it["operaciones"]:,}".replace(",", ".")}</td><td class="mut">{html.escape(it["nota"])}</td></tr>')
     cab = "".join(f'<th class="n">{v["nombre"]}</th>' for v in vs)
-    return f"""<h2 id="inflacion-vs">¿Quién le ganó a la inflación?</h2>
+    return f"""<h2 id="inflacion-vs">¿Quién le ganó <span class="rn-quien">a la inflación</span>?</h2>
 <p class="lead">Retorno total en pesos contra el IPC del mismo período (ventanas cerradas en el último IPC publicado). Universo: dólar oficial/MEP/CCL,
 plazo fijo, caución, LECAP, el BONCER vigente y las {TOP_N} acciones y CEDEAR con más operaciones del día (se renueva cada rueda). Dividendos reinvertidos.</p>
 <div id="rn">
 <div class="rn-barra">
 <div class="toggle" role="group" aria-label="Período">{per}</div>
-<div class="toggle" role="group" aria-label="Medida"><button type="button" data-modo="nom" class="on">En pesos</button><button type="button" data-modo="real">Contra la inflación</button></div>
+<label class="rn-refsel">Comparar contra <select id="rn-ref" aria-label="Referencia"></select></label>
+<div class="toggle" role="group" aria-label="Medida"><button type="button" data-modo="nom" class="on">En pesos</button><button type="button" data-modo="real">Contra la referencia</button></div>
 <div class="rn-sets"><button type="button" data-set="basico">Lo básico</button><button type="button" data-set="todo">Todo</button><button type="button" data-set="nada">Nada</button></div>
 </div>
 <div id="rn-resumen" class="rn-kpis"></div>
@@ -408,7 +431,7 @@ plazo fijo, caución, LECAP, el BONCER vigente y las {TOP_N} acciones y CEDEAR c
 {SCRIPT}
 <details class="detalle"><summary>Ver la tabla completa y cómo se calcula</summary>
 <div class="tabla"><table><tr><th>Inversión</th>{cab}<th class="n">Operaciones</th><th>De dónde sale</th></tr>{"".join(filas)}</table></div>
-<p class="mut">Las fechas terminan en el último mes con inflación publicada por el INDEC, para comparar exactamente lo mismo. "Contra la inflación" = (1 + rendimiento) ÷ (1 + inflación) − 1.
+<p class="mut">Las fechas terminan en el último mes con inflación publicada por el INDEC, para comparar exactamente lo mismo. "Contra la referencia" = (1 + rendimiento) ÷ (1 + rendimiento de la referencia) − 1; la referencia puede ser la inflación o cualquier inversión de la lista (dólar oficial, CCL, oro, plazo fijo…).
 Acciones y CEDEAR: precio en pesos ajustado por splits y cambios de ratio, con los dividendos en pesos (Yahoo Finance, especie .BA) reinvertidos en la fecha de corte. Caución: tasa de pases entre terceros a 1 día del BCRA, la referencia de la caución bursátil. Los CEDEAR están en pesos, así que incluyen lo que subió el dólar.
 Más operados: cantidad de operaciones del {fecha_top} en BYMA (data912); no se cuentan los bonos porque su precio solo no mide lo que rindieron (pagan cupones y amortizan).
 Una especie sin precio al inicio del período aparece gris y no se puede elegir. LECAP/BONCAP: ninguna fuente pública guarda sus precios históricos, así que se usan los propios (desde el 06/11/2026); aparece cuando cubren el período.</p>
@@ -416,6 +439,8 @@ Una especie sin precio al inicio del período aparece gris y no se puede elegir.
 
 
 ESTILOS = """
+#rn .rn-refsel{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--mut)}
+#rn .rn-refsel select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:230px}
 #rn{margin-top:14px}
 .rn-barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .rn-sets{display:flex;gap:6px;margin-left:auto}

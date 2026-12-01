@@ -190,7 +190,7 @@ LEADS = {
     "dolar": "Dólar oficial que descuentan los bonos en pesos, contra el REM y el techo de la banda.",
     "inflacion": "Inflación que descuenta la tasa fija contra los bonos CER, comparada con el REM.",
     "carry": "Hasta qué dólar conviene la tasa fija y qué TAMAR espera el mercado.",
-    "inflacion-vs": "Retorno total en pesos contra la inflación: dólar, tasas, plazo fijo UVA, CER, el panel líder, CEDEAR y lo más operado del día.",
+    "inflacion-vs": "Retorno total en pesos contra la referencia que elijas: la inflación, el dólar oficial, el CCL, el oro, el plazo fijo o cualquier inversión de la lista.",
     "historia": "Elegí una relación (o dos variables cualquiera) y mirá cómo se movieron juntas desde 2020.",
 }
 
