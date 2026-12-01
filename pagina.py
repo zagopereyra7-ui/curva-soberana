@@ -40,20 +40,20 @@ BASE = Path(__file__).parent
 SCRIPT = ("<script>document.querySelectorAll('.toggle').forEach(t=>t.querySelectorAll('button[data-g]').forEach(b=>b.onclick=()=>"
           "t.querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);document.getElementById(x.dataset.g).hidden=x!==b})))</script>")
 
-SECCIONES = [("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Análisis"), ("carry", "Carry", "Análisis"), ("riesgo", "Riesgo país", "Análisis"),
+SECCIONES = [("riesgo2027", f"Riesgo {D.CAMBIO_GOBIERNO.year}", "Datos"), ("carry", "Carry", "Análisis"), ("riesgo", "Riesgo país", "Análisis"),
              ("herramientas", "Bonos en dólares", "Simulador"), ("simulador", "Un bono", "Simulador"),
              ("inflacion-vs", "Comparador", "Simulador"),
              ("dolares", "Curva USD", "Datos"), ("dolar", "Dólar", "Datos"), ("inflacion", "Inflación", "Datos"),
              ("historia", "Histórico", "Datos"), ("ia", "Método", "Cómo se hace")]
 # Pedido 01/12/2026: arriba se elige qué ver. Cada sección va a una sola vista (id, nombre, para qué sirve).
-VISTAS = [("analisis", "Análisis", "Qué descuentan hoy los precios y qué leo yo"),
-          ("simuladores", "Simuladores", "Mové tus supuestos y mirá qué pasa"),
+# 01/12: la vista Análisis se sacó a pedido ("sobra todo menos riesgo político", que pasó a Datos). Carry y nota del día quedan ocultos.
+VISTAS = [("simuladores", "Simuladores", "Mové tus supuestos y mirá qué pasa"),
           ("datos", "Datos", "Implícitos, series históricas y cómo se calcula")]
-VISTA_DE = {"riesgo2027": "analisis", "carry": "analisis", "riesgo": "analisis",
+VISTA_DE = {"riesgo2027": "datos", "carry": "datos", "riesgo": "datos",
             "herramientas": "simuladores", "simulador": "simuladores", "inflacion-vs": "simuladores",
             "dolares": "datos", "dolar": "datos", "inflacion": "datos", "historia": "datos", "ia": "datos"}
 # Secciones escondidas por ahora (pedido 30/11/2026): se siguen calculando, solo no se muestran. Para volver a mostrarlas, sacarlas de acá.
-OCULTAS = {"riesgo", "dolares"}
+OCULTAS = {"riesgo", "dolares", "carry"}
 AUTOR = ("Zago Pereyra", "https://www.linkedin.com/in/zago-pereyra-50bb212b2")
 
 ESTILO_UX = """
@@ -95,7 +95,7 @@ details.nota p{font-size:12.5px;color:var(--mut);line-height:1.6;margin:8px 0;ma
 .sim-cta b{font-size:15px;color:var(--acento)}.sim-cta span{font-size:13.5px;color:var(--mut)}.sim-cta:hover{background:var(--hover)}
 .nav a.nav-sim{color:var(--acento);font-weight:600}
 /* ---- vistas (01/12) ---- */
-.selector{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:22px 0 4px}
+.selector{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:22px 0 4px}
 .selector a{display:flex;flex-direction:column;gap:3px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);text-decoration:none;box-shadow:var(--sombra);transition:border-color .15s}
 .selector a b{font-size:17px}.selector a span{font-size:13px;color:var(--mut);line-height:1.4}
 .selector a:hover{border-color:var(--mut)}
@@ -164,9 +164,9 @@ b.onclick=()=>pon(r.dataset.theme==='dark'?'light':'dark');
 const vistas=[...document.querySelectorAll('.vista')],botones=[...document.querySelectorAll('[data-vista]')];
 const mostrar=(v,ir)=>{vistas.forEach(x=>x.hidden=x.id!=='v-'+v);botones.forEach(x=>x.classList.toggle('on',x.dataset.vista===v));
   dispatchEvent(new Event('resize'));if(ir){const el=document.getElementById(ir);if(el)el.scrollIntoView()}};
-const desdeHash=()=>{const h=decodeURIComponent(location.hash.slice(1));if(!h){mostrar('analisis');return}
+const desdeHash=()=>{const h=decodeURIComponent(location.hash.slice(1));if(!h){mostrar('simuladores');return}
   if(document.getElementById('v-'+h)){mostrar(h);return}
-  const el=document.getElementById(h),v=el&&el.closest('.vista');mostrar(v?v.id.slice(2):'analisis',v?h:null)};
+  const el=document.getElementById(h),v=el&&el.closest('.vista');mostrar(v?v.id.slice(2):'simuladores',v?h:null)};
 botones.forEach(b=>b.onclick=e=>{e.preventDefault();history.pushState(null,'','#'+b.dataset.vista);mostrar(b.dataset.vista);
   const s=document.querySelector('.selector');if(s&&scrollY>s.offsetTop)s.scrollIntoView()});
 addEventListener('hashchange',desdeHash);addEventListener('popstate',desdeHash);desdeHash();
@@ -190,8 +190,8 @@ LEADS = {
     "dolar": "Dólar oficial que descuentan los bonos en pesos, contra el REM y el techo de la banda.",
     "inflacion": "Inflación que descuenta la tasa fija contra los bonos CER, comparada con el REM.",
     "carry": "Hasta qué dólar conviene la tasa fija y qué TAMAR espera el mercado.",
-    "inflacion-vs": "Retorno total en pesos contra la inflación: dólar, tasas, CER y las 30 especies más operadas del día.",
-    "historia": "Serie diaria de cada indicador de la página; desde 2020 cuando hay precios públicos.",
+    "inflacion-vs": "Retorno total en pesos contra la inflación: dólar, tasas, plazo fijo UVA, CER, el panel líder, CEDEAR y lo más operado del día.",
+    "historia": "Elegí una relación (o dos variables cualquiera) y mirá cómo se movieron juntas desde 2020.",
 }
 
 
@@ -492,12 +492,8 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
 <!--SALUD-->
 {selector}
 </div>
-<div class="vista" id="v-analisis"><div class="mapa">{mapa}</div>
-{nota}
-{suelto}
-{en_vista["analisis"]}</div>
-<div class="vista" id="v-simuladores" hidden>{en_vista["simuladores"]}</div>
-<div class="vista" id="v-datos" hidden>{en_vista["datos"]}</div>
+<div class="vista" id="v-simuladores">{en_vista["simuladores"]}</div>
+<div class="vista" id="v-datos" hidden>{suelto}{en_vista["datos"]}</div>
 <footer class="pie"><span>Hecho por <a href="{AUTOR[1]}">{AUTOR[0]}</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="tecnico.html">Página técnica (todos los cálculos)</a>
 <a href="https://github.com/zagopereyra7-ui/curva-soberana">Código en GitHub</a><a href="https://github.com/zagopereyra7-ui/curva-soberana/blob/main/METODOLOGIA.md">Metodología</a></footer>
 </main>{SCRIPT}{SCRIPT_UX}</body></html>"""

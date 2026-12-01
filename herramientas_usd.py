@@ -50,8 +50,8 @@ ESTILOS = """
 #hu .seg-hu button{font:inherit;font-size:13.5px;border:1px solid var(--line);background:var(--card);color:var(--mut);padding:6px 12px;border-radius:999px;cursor:pointer}
 #hu .seg-hu button.on{border-color:var(--acento);color:var(--acento);font-weight:600;background:var(--hover)}
 #hu .leyenda{font-size:12.5px;color:var(--mut);margin:-4px 0 10px}
-#re-out .br{grid-template-columns:62px 1fr 210px}#re-out .br span{white-space:nowrap}
-@media (max-width:600px){#re-out .br{grid-template-columns:50px 1fr 132px;font-size:11px}#re-out .br span{white-space:normal}}
+#hu .b2 .br{grid-template-columns:62px 1fr 128px 104px}#hu .b2 .br span{white-space:nowrap}#hu .b2 .sp{color:var(--mut);font-weight:500}#hu .b2 .cab span{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600}#hu .b2 .cab .p{display:none}
+@media (max-width:600px){#hu .b2 .br{grid-template-columns:48px 1fr 76px 64px;font-size:11px}#hu .b2 .br span{white-space:normal}}
 """
 
 SCRIPT = r"""<script>(()=>{
@@ -67,6 +67,7 @@ const tir=(f,p)=>{let lo=-.99,hi=5;for(let n=0;n<120;n++){const y=(lo+hi)/2,v=f.
 const leyTxt=l=>l==='NY'?'<span class="ny">NY</span>':'<span class="ar">Arg.</span>';
 const barras=(filas,ext)=>'<div class="barras">'+filas.map(([n,l,v,txt])=>`<div class="br"><b>${n} <small class="${l==='NY'?'ny':'ar'}">${l==='NY'?'NY':'Arg'}</small></b><div class="p"><i style="left:${v<0?50-Math.min(1,Math.abs(v)/ext)*50:50}%;width:${Math.min(1,Math.abs(v)/ext)*50}%;background:${v<0?'var(--pierde)':'var(--gana)'}"></i></div><span class="${v>=0?'pos':'neg'}">${txt}</span></div>`).join('')+'</div>';
 const val=id=>+document.getElementById(id).value;
+const barras2=(filas,ext)=>'<div class="barras b2"><div class="br cab"><b></b><span></span><span>Escenario</span><span>Si paga</span></div>'+filas.map(([n,l,v,txt,tir])=>`<div class="br"><b>${n} <small class="${l==='NY'?'ny':'ar'}">${l==='NY'?'NY':'Arg'}</small></b><div class="p"><i style="left:${v<0?50-Math.min(1,Math.abs(v)/ext)*50:50}%;width:${Math.min(1,Math.abs(v)/ext)*50}%;background:${v<0?'var(--pierde)':'var(--gana)'}"></i></div><span class="${v>=0?'pos':'neg'}">${txt}</span><span class="sp">${pc(tir)} anual</span></div>`).join('')+'</div>';
 
 // ---------- 1. Reestructuración ----------
 function bonoNuevo(K,c,t0){const n=Math.max(1,Math.round(c.plazo*2)),g=Math.min(n-1,Math.max(0,Math.round(c.gracia*2))),cu=n-g,o=[];let v=K;
@@ -83,13 +84,13 @@ function reestructura(){const fdef=fd(document.getElementById('re-f').value||'20
     const F=modo==='vendo'?(nuevo.length?antes.concat([[fdef,vNuevo]]):antes):antes.concat(nuevo);
     const fin=new Date(Math.max(...F.map(([t])=>+t))),tot=F.reduce((s,[,m])=>s+m,0)/b.precio-1;
     return {b,cash,vNuevo,tot,anual:tir(F,b.precio),fin,ninguno:res<=0}}).sort((a,b)=>b.anual-a.anual);
-  const ext=Math.max(.05,...R.map(x=>Math.abs(x.anual)));
-  const mejor=R[0],peor=R[R.length-1],txt=x=>`${pc(x.tot,0)} total · ${pc(x.anual)} anual`;
+  const ext=Math.max(.05,...R.map(x=>Math.abs(modo==='vendo'?x.tot:x.anual)));
+  const mejor=R[0],peor=R[R.length-1],txt=x=>modo==='vendo'?`${pc(x.tot,0)} al ${ff(x.fin)}`:`${pc(x.anual)} anual`;
   const cuando=modo==='vendo'?`si vendés el bono nuevo el día del canje (${ff(fdef)})`:'si te quedás el bono nuevo hasta que vence';
   document.getElementById('re-out').innerHTML=`<p class="clave">${cuando[0].toUpperCase()+cuando.slice(1)}: el mejor es <b>${mejor.b.id}</b> (${txt(mejor)}) y el peor, <b>${peor.b.id}</b> (${txt(peor)}). `+
     `${R.filter(x=>x.tot<0).length} de ${R.length} bonos pierden.</p>`+
-    `<p class="leyenda"><b>Total</b>: cuánto más (o menos) tenés en dólares al final contra lo que pusiste hoy. <b>Anual</b>: esa misma ganancia por año. La barra es la anual.</p>`+
-    barras(R.map(x=>[x.b.id,x.b.ley,x.anual,txt(x)]),ext)+
+    `<p class="leyenda">La barra y el número de la izquierda: lo que te pasa <b>con el default</b>. A la derecha, para comparar: la tasa anual <b>si paga todo</b> y lo tenés hasta el final (la TIR de hoy).</p>`+
+    barras2(R.map(x=>[x.b.id,x.b.ley,modo==='vendo'?x.tot:x.anual,txt(x),x.b.tir/100]),ext)+
     `<details class="detalle"><summary>Tabla</summary><div class="tabla"><table><tr><th>Bono</th><th>Ley</th><th class="n">Precio hoy</th><th class="n">Cobrás antes del canje</th><th class="n">Bono nuevo vale al canje</th><th class="n">Hasta</th><th class="n">Total</th><th class="n">Anual</th></tr>`+
     R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n">${nf(x.cash,1)}</td><td class="n">${x.ninguno?'vence antes':nf(x.vNuevo,1)}</td><td class="n">${ff(x.fin)}</td><td class="n ${x.tot>=0?'pos':'neg'}"><b>${pc(x.tot)}</b></td><td class="n ${x.anual>=0?'pos':'neg'}">${pc(x.anual)}</td></tr>`).join('')+'</table></div></details>'}
 
@@ -113,9 +114,10 @@ function objetivo(){const rp=val('ro-rp'),fo=fd(document.getElementById('ro-f').
     return {b,r,anual:Math.pow(1+r,1/Math.max(an(fo),.05))-1,be,nunca:ret(b,0)<=0}}).sort((a,b)=>b.r-a.r);
   const ext=Math.max(.05,...R.map(x=>Math.abs(x.r)));
   if(!R.length){document.getElementById('ro-out').innerHTML='<p class="clave">Todos los bonos vencen antes de esa fecha: elegí una más cercana.</p>';return}
-  document.getElementById('ro-out').innerHTML=`<p class="clave">Si el riesgo país está en <b>${nf(rp,0)} pb</b> el ${iso(fo).split('-').reverse().join('/')} (hoy ${nf(M.embi||0,0)}), el que más gana es <b>${R[0].b.id}</b> (${pc(R[0].r)}) y el que menos, <b>${R[R.length-1].b.id}</b> (${pc(R[R.length-1].r)}).</p
+  document.getElementById('ro-out').innerHTML=`<p class="clave">Si el riesgo país está en <b>${nf(rp,0)} pb</b> el ${iso(fo).split('-').reverse().join('/')} (hoy ${nf(M.embi||0,0)}), el que más gana es <b>${R[0].b.id}</b> (${pc(R[0].r)}) y el que menos, <b>${R[R.length-1].b.id}</b> (${pc(R[R.length-1].r)}).</p>`+
     `<p class="leyenda">Supone que pagan todo hasta esa fecha y que ese día el mercado los valúa con ese riesgo país: lo que cobraste más lo que vale el bono, contra lo que pagás hoy.</p>`+
-    barras(R.map(x=>[x.b.id,x.b.ley,x.r,pc(x.r)]),ext)+
+    `<p class="leyenda">A la izquierda: cuánto ganás o perdés <b>al ${iso(fo).split('-').reverse().join('/')}</b> si vendés ese día. A la derecha: la tasa anual <b>si paga todo</b> y lo tenés hasta el final.</p>`+
+    barras2(R.map(x=>[x.b.id,x.b.ley,x.r,pc(x.r),x.b.tir/100]),ext)+
     (antes.length?`<p class="leyenda">Vencen antes del ${iso(fo).split('-').reverse().join('/')} y no dependen del riesgo país de ese día: ${antes.map(x=>`<b>${x.b.id}</b> (${pc(x.r)} si paga todo)`).join(', ')}. Con un riesgo país así de alto, que paguen es justamente lo dudoso.</p>`:'')+
     `<details class="detalle"><summary>Tabla, con el riesgo país máximo para no perder</summary><div class="tabla"><table><tr><th>Bono</th><th>Ley</th><th class="n">Precio hoy (MEP)</th><th class="n">Retorno</th><th class="n">Anual</th><th class="n">No perdés si el riesgo país queda debajo de</th></tr>`+
     R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n ${x.r>=0?'pos':'neg'}"><b>${pc(x.r)}</b></td><td class="n">${pc(x.anual)}</td><td class="n">${x.nunca?'pierde igual':x.be==null?'gana siempre':nf(x.be,0)+' pb'}</td></tr>`).join('')+'</table></div></details>'}
@@ -159,7 +161,7 @@ def seccion(datos: dict) -> str:
 <p class="lead">Elegí una pregunta, mové los controles y mirá cómo queda toda la curva.</p>
 <div class="tabs" role="tablist"><button type="button" class="on" data-p="hu-re">…hay reestructuración</button><button type="button" data-p="hu-ro">…el riesgo país va a X</button><button type="button" data-p="hu-bc">…yo creo otra probabilidad de default</button></div>
 <div class="panel" id="hu-re">
-<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí cuándo deja de pagar y las condiciones del canje (quita, cupón, plazo).</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto gana o pierde cada bono en dólares, en total y por año, según vendas el bono nuevo el día del canje o te lo quedes.</span></div></div>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí cuándo deja de pagar y las condiciones del canje (quita, cupón, plazo).</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto gana o pierde cada bono si hay default (a la fecha o por año si te quedás el bono nuevo) y, al lado, la tasa anual si paga todo.</span></div></div>
 <div class="ctr"><label>Deja de pagar desde<input type="date" id="re-f"></label>
 {rng("re-q", 0, 70, 1, 30, "Quita de capital (%)")}{rng("re-c", 0, 10, .25, 3, "Cupón del bono nuevo (%)")}
 {rng("re-g", 0, 8, 1, 3, "Años sin amortizar")}{rng("re-p", 3, 30, 1, 12, "Plazo del bono nuevo (años)")}{rng("re-y", 6, 25, .5, 12, "Rendimiento de salida (%)")}
@@ -168,7 +170,7 @@ def seccion(datos: dict) -> str:
 <div id="re-out"></div>
 </div>
 <div class="panel" id="hu-ro" hidden>
-<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un riesgo país y una fecha.</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto ganaría cada bono si el riesgo país llega a ese nivel en esa fecha (cupones incluidos). Con riesgo país muy alto, todos se acercan al recupero.</span></div></div>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un riesgo país y una fecha.</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto ganaría cada bono si el riesgo país llega a ese nivel en esa fecha (cupones incluidos). Con riesgo país muy alto, todos se acercan al recupero. Al lado, la tasa anual si paga todo.</span></div></div>
 <div class="ctr">{rng("ro-rp", 200, 3000, 25, 600, "Riesgo país objetivo")}<label>En la fecha<input type="date" id="ro-f"></label>{rng("ro-r", 10, 70, 1, 35, "Recupero si hay default (% del capital)")}</div>
 <div id="ro-out"></div>
 </div>

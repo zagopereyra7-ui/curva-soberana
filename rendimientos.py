@@ -4,8 +4,8 @@ Ventanas alineadas con el último dato de inflación publicado (INDEC vía BCRA,
 octubre, los "últimos 12 meses" van del cierre de octubre del año anterior al cierre de octubre, y "en el año" del
 31/12 al cierre de octubre. Así la barra de la inflación y las inversiones miden exactamente lo mismo.
 
-Qué se compara: dólar oficial, MEP y cable, plazo fijo, bono CER y las 30 acciones y CEDEAR con más operaciones del
-día (data912 /live, se renueva en cada corrida diaria y queda en datos/mas_operados.json). En la página cada uno se
+Qué se compara: dólar oficial, MEP y cable, plazo fijo (tradicional y UVA), caución, LECAP, bono CER, el panel líder, los CEDEAR
+más conocidos y las 50 acciones y CEDEAR con más operaciones del día (data912 /live, se renueva en cada corrida diaria y queda en datos/mas_operados.json). En la página cada uno se
 elige con un botón y el gráfico se arma en el navegador con los datos que van adentro de la página.
 
 Todo en pesos y sin dividendos:
@@ -192,7 +192,11 @@ def bono_cer(desde: date, hasta: date) -> tuple[float, str]:
 
 
 
-TOP_N = 30
+TOP_N = 50
+# 01/12/2026: además de los más operados del día, siempre estos (panel líder y los CEDEAR más conocidos)
+SIEMPRE = [(t, "accion") for t in ("YPFD", "GGAL", "PAMP", "TXAR", "CEPU", "TGSU2", "ALUA", "SUPV", "BMA", "EDN", "BBAR", "LOMA",
+                                    "TRAN", "CRES", "IRSA", "TECO2", "BYMA", "COME", "VALO", "METR", "TGNO4", "CVH", "MIRG", "HARG")] +           [(t, "cedear") for t in ("SPY", "QQQ", "DIA", "GLD", "IBIT", "ETHA", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA",
+                                    "MELI", "KO", "BRKB", "VIST", "EWZ", "XLE", "XLF", "JPM", "WMT", "NFLX", "PBR", "VALE", "BABA")]
 TOP_ARCHIVO = Path(__file__).parent / "datos" / "mas_operados.json"
 NOMBRES = {
     "YPFD": "YPF", "GGAL": "Galicia", "BYMA": "BYMA", "PAMP": "Pampa Energía", "TXAR": "Ternium Argentina", "CEPU": "Central Puerto",
@@ -212,8 +216,8 @@ NOMBRES = {
 }
 GRUPOS = [
     {"id": "base", "nombre": "Dólar, tasas en pesos y CER"},
-    {"id": "accion", "nombre": "Acciones argentinas más operadas"},
-    {"id": "cedear", "nombre": "CEDEAR más operados"},
+    {"id": "accion", "nombre": "Acciones argentinas"},
+    {"id": "cedear", "nombre": "CEDEAR"},
 ]
 
 
@@ -235,11 +239,19 @@ def mas_operados() -> list[dict]:
         if len(filas) < TOP_N:
             raise ValueError(f"solo {len(filas)} especies con operaciones")
         top = sorted(filas, key=lambda f: -f["operaciones"])[:TOP_N]
+        ya = {f["ticker"] for f in top}
+        ops = {f["ticker"]: f["operaciones"] for f in filas}
+        top += [{"ticker": t, "grupo": g, "operaciones": ops.get(t, 0)} for t, g in SIEMPRE if t not in ya]
         TOP_ARCHIVO.write_text(json.dumps({"fecha": date.today().isoformat(), "especies": top}, ensure_ascii=False, indent=1), encoding="utf-8")
         return top
     except Exception as e:  # noqa: BLE001
         print("más operados: uso la lista guardada,", e)
         return json.loads(TOP_ARCHIVO.read_text(encoding="utf-8"))["especies"]
+
+
+def uva(desde: date, hasta: date) -> float:
+    s = I.serie_bcra(31, (desde - timedelta(days=10)).isoformat(), hasta.isoformat())
+    return (I.valor_en(s, hasta) / I.valor_en(s, desde) * (1.01 ** ((hasta - desde).days / 365)) - 1) * 100
 
 
 def calcular() -> dict:
@@ -262,6 +274,7 @@ def calcular() -> dict:
         {"id": "caucion", "nombre": "Caución a 1 día", "grupo": "base", "nota": "tasa de pases entre terceros a 1 día (BCRA), renovando todos los días", "f": caucion},
         {"id": "lecap", "nombre": "LECAP/BONCAP", "grupo": "base", "nota": "tasa fija, la más corta que cubre todo el período; sin historia pública de precios: se usan los propios, guardados desde el 06/11/2026", "f": tasa_fija},
         {"id": "tx28", "nombre": f"Bono CER ({boncer_vigente()[0]})", "grupo": "base", "nota": "", "f": bono_cer},
+        {"id": "uva", "nombre": "Plazo fijo UVA (aprox.)", "grupo": "base", "nota": "evolución de la UVA (BCRA, variable 31) + 1% anual, lo que suele pagar un plazo fijo UVA", "f": uva},
     ]
     top = mas_operados()
     for t in top:

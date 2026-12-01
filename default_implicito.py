@@ -133,8 +133,16 @@ def bootstrap(bonos: list[dict], cero: list, cortes: list[float], rec: float = R
         b["vm"] = max(.25, sum(t * p for t, p, _ in b["flujos"]) / sum(p for _, p, _ in b["flujos"]))
     ini = sorted(b["lam"] for b in bonos)[len(bonos) // 2]
     ls = [ini] * len(cortes)
+    # 01/12/2026: el primer tramo (gobierno actual) lo fijan SOLO los bonos que cobran todo antes del cambio (AO27). Antes se
+    # ajustaba junto con el resto y los bonos largos lo arrastraban hacia arriba (daba 7-9% por año con el AO27 rindiendo como
+    # un Treasury). Ahora se fija primero y los demás tramos se ajustan con ese valor dado.
+    cortos = [lam_constante(b["flujos"], b["precio"], cero, rec) for b in bonos if b["anios"] <= cortes[0]]
+    cortos = [x for x in cortos if x is not None]
+    fijo0 = bool(cortos)
+    if fijo0:
+        ls[0] = sum(cortos) / len(cortos)
     for _ in range(14):
-        for k in range(len(cortes)):
+        for k in range(1 if fijo0 else 0, len(cortes)):
             lo, hi = 0.0, 2.0
             for _ in range(36):
                 m1, m2 = lo + (hi - lo) / 3, hi - (hi - lo) / 3
@@ -289,7 +297,7 @@ def seccion(r: dict | None, salto_html: str, forward: str | None) -> str:
 <p class="lead">Los bonos que cobran todo antes del {cambio:%d/%m/%Y} rinden mucho menos que los que dependen del gobierno siguiente. Dos formas de medirlo que
 llegan a lo mismo: el mercado pone el riesgo de no cobrar <b>después</b> de {anio}.</p>
 <div class="rp27-k">
-<div><small>Default por año con el gobierno actual (hasta el {cambio:%d/%m/%Y})</small><b>{rango(s["antes_r25"], s["antes"])}</b><span>implícito en el precio del AO27, ley argentina</span></div>
+<div><small>Default por año con el gobierno actual (hasta el {cambio:%d/%m/%Y})</small><b>{rango(s["antes_r25"], s["antes"])}</b><span>sale del AO27, que vence el 29/10/2027: 5 días después de las elecciones, así que su precio ya carga el riesgo electoral (y una prima por liquidez)</span></div>
 <div><small>Default por año en {s["tramo"]}</small><b>{rango(s["despues_r25"], s["despues"])}</b><span>ley argentina · ley Nueva York {_pct(s["despues_ny"])}</span></div>
 <div><small>Default por año en {s["tramo_largo"]}</small><b>{rango(s["largo_r25"], s["largo"])}</b><span>ley argentina · ley Nueva York {_pct(s["largo_ny"])}</span></div>
 {k3}</div>
