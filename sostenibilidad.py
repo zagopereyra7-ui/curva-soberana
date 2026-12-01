@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import re
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 BASE = Path(__file__).parent
@@ -196,6 +196,35 @@ def superavit_12m() -> dict | None:
         return None
 
 
+def bcra_consolidado() -> dict | None:
+    """Para la vista Tesoro + BCRA (Sargent y Wallace): deuda del Tesoro en el activo del BCRA (títulos públicos, incluidas
+    las letras intransferibles, y adelantos transitorios; datos.gob.ar, último dato publicado) y pasivos remunerados del
+    BCRA con el sector privado (pases pasivos y LELIQ; API del BCRA). Todo en millones de US$ al A3500 de cada fecha."""
+    try:
+        import instrumentos as I
+
+        def dg(sid):
+            u = f"https://apis.datos.gob.ar/series/api/series/?ids={sid}&start_date=2024-01-01&limit=1000&format=json"
+            d = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "curl/8.4.0"}), timeout=40))["data"]
+            return d[-1]
+        tit, ade, letr = dg("300.1_AP_ACT_TITPUB_0_M_14"), dg("300.1_AP_ACT_ADENAC_0_M_37"), dg("300.1_AP_ACT_TITNAC_0_M_47")
+        f = date.fromisoformat(tit[0])
+        fin_mes = date(f.year + (f.month == 12), f.month % 12 + 1, 1)
+        a = I.serie_bcra(5, f.isoformat(), fin_mes.isoformat())
+        tc = a[max(a)]
+        hoy = date.today().isoformat()
+        pas = 0.0
+        for v in (152, 155):                                   # millones de pesos
+            x = I.serie_bcra(v, (date.today() - timedelta(days=30)).isoformat(), hoy)
+            pas += x[max(x)] if x else 0.0
+        a2 = I.serie_bcra(5, (date.today() - timedelta(days=30)).isoformat(), hoy)
+        return {"tenencias_musd": (tit[1] + ade[1]) / 1000 / tc, "letras_musd": letr[1] / 1000 / tc, "fecha_tenencias": tit[0][:7],
+                "pasivos_musd": pas / a2[max(a2)], "fecha_pasivos": hoy}
+    except Exception as e:  # noqa: BLE001
+        print("BCRA consolidado:", e)
+        return None
+
+
 def exportar(sim: dict | None) -> dict | None:
     """Datos de partida + tasas de mercado de hoy (de los activos del simulador)."""
     try:
@@ -203,6 +232,7 @@ def exportar(sim: dict | None) -> dict | None:
         base = leer_excel(xlsx)
         base["acreedores"], base["monedas"], base["fuente_pdf"] = leer_pdf(pdf)
         base["superavit"] = superavit_12m()
+        base["bcra"] = bcra_consolidado()
         try:
             import instrumentos as I
             res = I.serie_bcra(1, (date.today().replace(day=1)).replace(month=max(1, date.today().month - 1)).isoformat(), date.today().isoformat())
@@ -273,6 +303,8 @@ const MKT={usd:K.usd||10, cer:K.cer!=null?K.cer:HOY.cer, pesos:K.pesos!=null?rea
 const frac=(m)=>{const s=Object.values(m).reduce((a,b)=>a+b,0);return {fx:((m.usd||0)+(m.eur||0)+(m.dl||0))/s,cer:(m.cer||0)/s,pesos:(m.pesos||0)/s}};
 // los % del PIB del PDF vienen redondeados a un decimal: se reescalan para que sumen el total oficial
 const esc0=A.total[1]/(A.privados[1]+A.elegible[1]+A.multi[1]+A.agencias[1]);
+// Tesoro + BCRA: parte de la deuda con organismos del Estado que está en el BCRA (se cancela al consolidar) y pasivos remunerados del BCRA con privados
+const BC=M.bcra, pibM=A.total[0]/A.total[1]*100, sB=BC?Math.min(.95,BC.tenencias_musd/pibM*100/(A.agencias[1]||1)):0, pbc0=BC?BC.pasivos_musd/pibM*100:0;
 const fp=frac(MO.privados), fa=frac(MO.agencias), dP=(A.privados[1]+A.elegible[1])*esc0, dM=A.multi[1]*esc0, dA=A.agencias[1]*esc0;
 // parte de títulos y letras que ya venció (y se renovó a tasa de mercado) al final de cada año, según el perfil oficial
 const V=M.vencimientos, B=V.bloques, cap=k=>((B[k]||{}).capital||[]);
@@ -292,8 +324,10 @@ let st={...base}, vista='bruta', abanico=false;
 // sh (opcional): sacudones por año {g, dq, sp (puntos de tasa), pb} para el abanico
 function proyectar(s,pbO,sh){
   let P={fx:dP*fp.fx,cer:dP*fp.cer,pe:dP*fp.pesos}, Mu=dM, Ag={fx:dA*fa.fx,cer:dA*fa.cer,pe:dA*fa.pesos};
-  const tot=()=>P.fx+P.cer+P.pe+Mu+(vista==='bruta'?Ag.fx+Ag.cer+Ag.pe:0), mercado=()=>P.fx+P.cer+P.pe+Mu;
-  const m0=mercado(), out=[[anio0,tot(),P.fx+P.cer+P.pe,Mu,Ag.fx+Ag.cer+Ag.pe]];
+  let PB=pbc0;   // pasivos remunerados del BCRA con privados (vista consolidada)
+  const est=()=>vista==='bruta'?Ag.fx+Ag.cer+Ag.pe:vista==='consolidada'?(Ag.fx+Ag.cer+Ag.pe)*(1-sB)+PB:0;
+  const tot=()=>P.fx+P.cer+P.pe+Mu+est(), mercado=()=>P.fx+P.cer+P.pe+Mu;
+  const m0=mercado(), out=[[anio0,tot(),P.fx+P.cer+P.pe,Mu,est()]];
   for(let t=1;t<=N;t++){const w=renovFx[t-1]??1, wp=renovPe[t-1]??1, e=sh?sh[t-1]:null;
     const parada=s.ps>0&&t<=s.ps;   // parada súbita: nadie presta dólares; el PIB cae el primer año
     const g=(s.g+(e?e.g:0)+(parada?(t===1?-5:-1):0))/100, dq=(t===1?s.dq/100:0)+(e?e.dq/100:0), pb=(pbO??s.pb)+(e?e.pb:0);
@@ -301,20 +335,20 @@ function proyectar(s,pbO,sh){
     const extra=s.beta*(mercado()-m0)/100+(e?e.sp:0)+(s.ps>0?4:0);
     const fxF=(i)=>(1+i/100)*(1+dq)/((1+PI/100)*(1+g)), rF=r=>(1+r/100)/(1+g);
     if(t===1&&s.sorp>0){P.pe/=1+s.sorp/100;Ag.pe/=1+s.sorp/100}
-    const antes={pfx:P.fx,pcer:P.cer,ppe:P.pe,mu:Mu,afx:Ag.fx,acer:Ag.cer,ape:Ag.pe};
+    const sumA=tot();
     P.fx*=fxF(HOY.usd+(s.iusd+extra-HOY.usd)*w);
     // sorpresa de inflación el primer año: licúa la deuda en pesos sin ajuste; después el mercado pide más tasa en pesos
     const erp=(e?e.rp:0)+(s.sorp>0?Math.min(5,s.sorp/10):0);
     P.cer*=rF(HOY.cer+(s.rcer+erp-HOY.cer)*wp); P.pe*=rF(HOY.pesos+(s.rp+erp-HOY.pesos)*wp);
     Mu*=fxF(s.imulti);                                           // organismos: siguen cobrando su tasa
     Ag.fx*=fxF(HOY.usd); Ag.cer*=rF(HOY.cer); Ag.pe*=rF(HOY.pesos); // deuda entre organismos del Estado: a la tasa de hoy
+    PB*=rF(s.rp+erp);                                              // pasivos del BCRA: a la tasa real en pesos de mercado
     if(parada){const mov=P.fx*Math.min(1,(vFx[t-1]||0)/stockFx);P.fx-=mov;Ag.fx+=mov}  // lo que vence en dólares con privados se paga con dólares del BCRA (letras intransferibles)
     // tasa real efectiva del año (incluye el efecto del dólar sobre la deuda en moneda extranjera): (1+r)/(1+g) = deuda después / antes
-    const sumA=antes.pfx+antes.pcer+antes.ppe+antes.mu+(vista==='bruta'?antes.afx+antes.acer+antes.ape:0);
-    const sumD=P.fx+P.cer+P.pe+Mu+(vista==='bruta'?Ag.fx+Ag.cer+Ag.pe:0);
+    const sumD=tot();
     const rEf=sumA>0?(sumD/sumA*(1+g)-1)*100:0;
     const pr=P.fx+P.cer+P.pe; if(pr>0){const k=Math.max(0,(pr-pb)/pr);P.fx*=k;P.cer*=k;P.pe*=k}   // el superávit cancela deuda con privados
-    out.push([anio0+t,tot(),P.fx+P.cer+P.pe,Mu,Ag.fx+Ag.cer+Ag.pe,rEf,g*100])}
+    out.push([anio0+t,tot(),P.fx+P.cer+P.pe,Mu,est(),rEf,g*100])}
   return out}
 function estabiliza(s){const d0=proyectar(s)[0][1];let lo=-10,hi=15;for(let n=0;n<50;n++){const m=(lo+hi)/2;if(proyectar(s,m)[N][1]>d0)lo=m;else hi=m}return (lo+hi)/2}
 const COL={p:'#c8321e',m:'#b45309',a:'#8a8a94'};
@@ -363,14 +397,14 @@ function graf(r,ab){const g=$('ds-graf'),W=Math.max(g.clientWidth,300),H=W<600?2
     g.innerHTML=s+'</svg>';
     $('ds-ley').innerHTML=`<span><i style="background:var(--acento);opacity:.45"></i>La mitad de los caminos</span><span><i style="background:var(--acento);opacity:.2"></i>8 de cada 10 caminos</span><span><i style="background:var(--acento)"></i>Camino del medio</span>`+(AB.verEj?`<span>· punteadas: 3 de las 500 historias (#${ab.ejemplos.map(e=>e.n).join(', #')})</span>`:'')+(hist.length?`<span><i style="background:currentColor;opacity:.5"></i>Historia (deuda bruta)</span>`:'');return}
   // proyección apilada por acreedor
-  const capas=vista==='bruta'?[[2,COL.p],[3,COL.m],[4,COL.a]]:[[2,COL.p],[3,COL.m]];let base0=r.map(()=>0);
+  const capas=vista!=='neta'?[[2,COL.p],[3,COL.m],[4,COL.a]]:[[2,COL.p],[3,COL.m]];let base0=r.map(()=>0);
   for(const [k,c] of capas){const top=r.map((p,i)=>base0[i]+p[k]);
     s+=`<polygon fill="${c}" opacity=".22" points="${pr.map((p,i)=>X(p[0])+','+Y(top[i])).join(' ')} ${pr.slice().reverse().map((p,i)=>X(p[0])+','+Y(base0[r.length-1-i])).join(' ')}"/>`;base0=top}
   const fin=r[N][1],d0=r[0][1],col=fin>d0+.5?'var(--pierde)':fin<d0-.5?'var(--gana)':'var(--acento)';
   s+=`<polyline fill="none" stroke="${col}" stroke-width="2.6" points="${pr.map(p=>X(p[0])+','+Y(p[1][1])).join(' ')}"/>`;
   s+=`<text x="${X(pr[N][0])-4}" y="${Y(fin)-8}" text-anchor="end" font-size="12" font-weight="700" fill="${col}">${nf(fin,0)}%</text>`;
   g.innerHTML=s+'</svg>';
-  $('ds-ley').innerHTML=`<span><i style="background:${COL.p};opacity:.5"></i>Privados</span><span><i style="background:${COL.m};opacity:.5"></i>Organismos (FMI, BID, Banco Mundial…)</span>`+(vista==='bruta'?`<span><i style="background:${COL.a};opacity:.5"></i>Organismos del propio Estado (BCRA, FGS…)</span><span><i style="background:currentColor;opacity:.5"></i>Historia (deuda bruta)</span>`:'')}
+  $('ds-ley').innerHTML=`<span><i style="background:${COL.p};opacity:.5"></i>Privados</span><span><i style="background:${COL.m};opacity:.5"></i>Organismos (FMI, BID, Banco Mundial…)</span>`+(vista==='bruta'?`<span><i style="background:${COL.a};opacity:.5"></i>Organismos del propio Estado (BCRA, FGS…)</span><span><i style="background:currentColor;opacity:.5"></i>Historia (deuda bruta)</span>`:vista==='consolidada'?`<span><i style="background:${COL.a};opacity:.5"></i>Otros organismos del Estado (FGS, Banco Nación…) y pasivos del BCRA con privados</span>`:'')}
 function vencimientos(){const g=$('ds-venc'),W=Math.max(g.clientWidth,300),H=210,ml=40,mr=8,mt=16,mb=24;
   const an=V.anios37.slice(0,10),org=an.map((_,i)=>(cap('ORGANISMOS INTERNACIONALES')[i]||0)+(cap('ORGANISMOS OFICIALES')[i]||0));
   const capas=[[vPe,'#6ea6e6'],[vFx,'#1f5fa8'],[org,COL.m]],tot=an.map((_,i)=>capas.reduce((s,[v])=>s+(v[i]||0),0));
@@ -395,14 +429,14 @@ function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.va
   const pesos=v=>pibPesos?` ≈ $ ${nf(v/100*pibPesos/1e6,1)} billones por año`:'';
   const ab=abanico?percentiles(st):null;
   if(ab){const b=ab.bandas[N];
-    $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, camino del medio</small><b>${nf(b[2],0)}% del PIB</b><span>hoy ${nf(d0,1)}%</span></div>`+
+    $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':vista==='consolidada'?'Tesoro + BCRA':'con privados y organismos'} en ${anio0+N}, camino del medio</small><b>${nf(b[2],0)}% del PIB</b><span>hoy ${nf(d0,1)}%</span></div>`+
      `<div class="kpi"><small>8 de cada 10 caminos terminan entre</small><b>${nf(b[0],0)}% y ${nf(b[4],0)}%</b><span>del PIB en ${anio0+N}</span></div>`+
      `<div class="kpi"><small>Termina más alta que hoy</small><b class="${ab.pSube>.5?'sube':'baja'}">en ${r5(ab.pSube)} de cada 100 caminos</b><span>la deuda con privados y organismos entra en la zona de riesgo (${nf(st.umbral,0)}%) en ${r5(ab.pUmbral)} de cada 100</span></div>`}
-  else $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, si nada cambia</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${nf(fin,0)}% del PIB</b><span>hoy ${nf(d0,1)}% (${M.periodo})${zona}${lic?` · la sorpresa de inflación licúa ${nf(lic,1)} puntos del PIB`:''}</span></div>`+
+  else $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':vista==='consolidada'?'Tesoro + BCRA':'con privados y organismos'} en ${anio0+N}, si nada cambia</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${nf(fin,0)}% del PIB</b><span>hoy ${nf(d0,1)}% (${M.periodo})${zona}${lic?` · la sorpresa de inflación licúa ${nf(lic,1)} puntos del PIB`:''}</span></div>`+
    `<div class="kpi"><small>Cambio en ${N} años</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${c>0?'+':''}${nf(c||0,0)} pp</b><span>${cambio>.5?'la deuda sube':cambio<-.5?'la deuda baja':'se mantiene'}</span></div>`+
    `<div class="kpi"><small>Superávit primario que la deja igual</small><b>${nf(est,1)}% del PIB</b><span>${pesos(est)}; supuesto ${nf(st.pb,1)}%</span></div>`;
-  $('ds-tabla').innerHTML='<tr><th>Año</th><th class="n">Total</th><th class="n">Privados</th><th class="n">Organismos</th>'+(vista==='bruta'?'<th class="n">Organismos del Estado</th>':'')+'</tr>'+
-    r.map(p=>`<tr><td>${p[0]}</td><td class="n"><b>${nf(p[1],1)}%</b></td><td class="n">${nf(p[2],1)}%</td><td class="n">${nf(p[3],1)}%</td>${vista==='bruta'?`<td class="n">${nf(p[4],1)}%</td>`:''}</tr>`).join('');
+  $('ds-tabla').innerHTML='<tr><th>Año</th><th class="n">Total</th><th class="n">Privados</th><th class="n">Organismos</th>'+(vista!=='neta'?'<th class="n">'+(vista==='bruta'?'Organismos del Estado':'Otros del Estado y BCRA')+'</th>':'')+'</tr>'+
+    r.map(p=>`<tr><td>${p[0]}</td><td class="n"><b>${nf(p[1],1)}%</b></td><td class="n">${nf(p[2],1)}%</td><td class="n">${nf(p[3],1)}%</td>${vista!=='neta'?`<td class="n">${nf(p[4],1)}%</td>`:''}</tr>`).join('');
   graf(r,ab);rmenosg(r)}
 function rmenosg(r){const g=$('ds-rg'),W=Math.max(g.clientWidth,300),H=150,ml=40,mr=8,mt=14,mb=22,f=r.slice(1);
   const v=f.map(p=>p[5]-p[6]),lo=Math.min(-4,...v),hi=Math.max(4,...v),bw=(W-ml-mr)/f.length*.6,X=i=>ml+(i+.5)*(W-ml-mr)/f.length,Y=x=>mt+(hi-x)/(hi-lo)*(H-mt-mb);
@@ -440,11 +474,14 @@ def seccion(datos: dict | None) -> str:
     rng = lambda k, n, mn, mx, st, ayuda: (f'<label>{n} <output id="ds-{k}-o"></output><input type="range" id="ds-{k}" min="{mn}" max="{mx}" step="{st}">'
                                            f'<small>{ayuda}</small></label>')
     n1 = lambda v: f"{v:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    bc = datos.get("bcra") or {}
+    pib_m = a["total"][0] / a["total"][1] * 100
+    cons = a["total"][1] - min(.95 * a["agencias"][1], bc.get("tenencias_musd", 0) / pib_m * 100) + bc.get("pasivos_musd", 0) / pib_m * 100
     return f"""<h2 id="sostenibilidad">¿La deuda sube o baja?</h2>
 <p class="lead">Con tus supuestos, cómo queda la deuda pública en % del PIB en 10 años si nada más cambia, y cuánto vence cada año.</p>
 <div id="ds">
 <div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un escenario o mové crecimiento, superávit, tasa y dólar. Arriba elegís qué deuda mirar.</span></div><div><i>→</i><span><b>Qué ves</b>La deuda hasta {date.today().year + 10} por acreedor, qué superávit hace falta para que no suba y cuánto vence por año.</span></div></div>
-<div class="fila"><span>Deuda:</span><div class="chips"><button type="button" class="chip on" data-v="bruta">Bruta (la oficial, {n1(a["total"][1])}% del PIB)</button><button type="button" class="chip" data-v="neta">Con privados y organismos ({n1(a["privados"][1] + a["elegible"][1] + a["multi"][1])}%, sin la deuda entre organismos del Estado)</button></div></div>
+<div class="fila"><span>Deuda:</span><div class="chips"><button type="button" class="chip on" data-v="bruta">Bruta (la oficial, {n1(a["total"][1])}% del PIB)</button><button type="button" class="chip" data-v="neta">Con privados y organismos ({n1(a["privados"][1] + a["elegible"][1] + a["multi"][1])}%, sin la deuda entre organismos del Estado)</button><button type="button" class="chip" data-v="consolidada">Tesoro + BCRA ({n1(cons)}%)</button></div></div>
 <div class="chips" id="ds-esc" style="margin:0 0 8px"></div>
 <div class="fila"><span>Ver:</span><div class="chips"><button type="button" class="chip on" data-a="no">Un camino (tus supuestos)</button><button type="button" class="chip" data-a="si">Abanico: 500 caminos con sacudones como los de la historia argentina</button></div></div>
 <div class="ctr">
@@ -494,6 +531,8 @@ la deuda con organismos del propio Estado (BCRA, FGS, Banco Nación) se renueva 
 (en pesos, menos la inflación que descuenta el mercado a 3 meses, anualizada: es solo una referencia para 10 años). Dólar linked y euros se tratan como moneda extranjera.
 Riesgo país: la tasa de la deuda nueva en dólares sube lo que elijas (pb) por cada punto del PIB que la deuda con privados y organismos quede por encima de la de hoy (por defecto 5 pb; las estimaciones para emergentes suelen ir de 2 a 10 pb, más en países con historia de default).
 Abanico: 500 caminos con sacudones anuales calibrados con la historia (crecimiento 2004-2025: promedio 2,2% y desvío de 5,5 pp; dólar real: sacudones de ~18% que se corrigen a la mitad en unos 2 años; riesgo país ~300 pb y tasa real en pesos ±3 pp, ambos persistentes; superávit ±1 pp), con un factor común (correlación 0,5, elegida, no estimada) para que los años malos vengan juntos. Es una calibración simple, no un modelo estimado: los resultados se informan redondeados ("en X de cada 100 caminos") porque con 500 caminos el error de simulación es de 2 a 3 puntos. No incluye reestructuraciones: en los caminos más altos, antes habría una.
+Tesoro + BCRA (Sargent y Wallace): a la deuda bruta se le resta la que tiene el BCRA (títulos públicos, incluidas las letras intransferibles, y adelantos transitorios: datos.gob.ar, último dato publicado {bc.get("fecha_tenencias", "–")}, al dólar oficial de esa fecha)
+y se le suman los pasivos del BCRA que pagan interés al sector privado (pases pasivos y LELIQ, hoy casi cero). La deuda con el BCRA se proyecta como una parte fija de la deuda con organismos del Estado. No incluye la base monetaria.
 Zona de riesgo: umbral para la deuda con privados y organismos, a elección (por defecto 55%); Reinhart y Rogoff muestran que los países con historia de default entran en problemas con niveles de deuda mucho más bajos que los desarrollados.
 Parada súbita (Calvo): durante los años elegidos, el capital en moneda extranjera que vence con privados se paga con dólares que el Tesoro le compra al BCRA con letras intransferibles; el PIB cae 5% el primer año y 1% el segundo, y el riesgo país queda 4 puntos más alto en adelante. Se compara con las reservas brutas del BCRA (no con las netas, que son bastante menores).
 Sorpresa de inflación (Cochrane): el primer año la deuda en pesos sin ajuste pierde valor real en la proporción de la sorpresa; la CER y la de moneda extranjera no; después la tasa real en pesos de la deuda nueva sube (una décima de la sorpresa, hasta 5 pp).
