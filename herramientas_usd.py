@@ -94,20 +94,31 @@ function reestructura(){const fdef=fd(document.getElementById('re-f').value||'20
     R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n">${nf(x.cash,1)}</td><td class="n">${x.ninguno?'vence antes':nf(x.vNuevo,1)}</td><td class="n">${ff(x.fin)}</td><td class="n ${x.tot>=0?'pos':'neg'}"><b>${pc(x.tot)}</b></td><td class="n ${x.anual>=0?'pos':'neg'}">${pc(x.anual)}</td></tr>`).join('')+'</table></div></details>'}
 
 // ---------- 2. Riesgo país objetivo ----------
-function objetivo(){const rp=val('ro-rp'),fo=fd(document.getElementById('ro-f').value),d=(rp-(M.embi||rp))/1e4;
-  document.getElementById('ro-rp-o').textContent=nf(rp,0)+' pb';
-  const ret=(b,dd)=>{let cash=0,pv=0;const y=b.tir/100+dd;for(const [f,i,am] of b.flujos){const t=fd(f);if(t<=fo)cash+=i+am;else pv+=(i+am)/Math.pow(1+y,(t-fo)/DIA/365)}return (cash+pv)/b.precio-1};
+// Precio en la fecha = valor esperado con default (01/12/2026): cada bono tiene hoy una intensidad de default que explica su precio
+// (con el recupero elegido, descontando a la curva de EE.UU.). En la fecha se escala por riesgo país objetivo / riesgo país de hoy.
+// Con riesgo país alto todos se acercan al recupero, cortos y largos (como en 2019); con riesgo país igual al de hoy, casi no cambia.
+function lamHoy(b,Rc){const f=l=>vEsp(b,l,Rc);if(f(0)<=b.precio)return 0;let lo=0,hi=8;if(f(hi)>b.precio)return hi;
+  for(let n=0;n<60;n++){const m=(lo+hi)/2;if(f(m)>b.precio)lo=m;else hi=m}return (lo+hi)/2}
+function valorEn(b,l,Rc,fo){const t0=an(fo),d0=df(t0);let v=0,sa=1;
+  for(const [f,i,am] of b.flujos){const t=an(fd(f));if(t<=t0)continue;const s=Math.exp(-l*(t-t0)),d=df(t)/d0;v+=(i+am)*s*d+Rc*b.vivo[f]*(sa-s)*d;sa=s}return v}
+function objetivo(){const rp=val('ro-rp'),fo=fd(document.getElementById('ro-f').value),Rc=val('ro-r')/100,rp0=M.embi||rp;
+  document.getElementById('ro-rp-o').textContent=nf(rp,0)+' pb';document.getElementById('ro-r-o').textContent=nf(Rc*100,0)+'%';
+  const cobro=b=>b.flujos.reduce((s,[f,i,am])=>fd(f)<=fo?s+i+am:s,0);
+  const ret=(b,rpX)=>(cobro(b)+valorEn(b,b._l*rpX/rp0,Rc,fo))/b.precio-1;
   // Los que vencen antes de la fecha no dependen del riesgo país de ese día: van aparte (si no, encabezan el ranking con lo que rinden si pagan)
-  const antes=B.filter(b=>fd(b.vto)>T0&&fd(b.vto)<=fo).map(b=>({b,r:ret(b,0)}));
-  const R=B.filter(b=>fd(b.vto)>fo).map(b=>{const r=ret(b,d);let lo=-.2,hi=1;if(ret(b,hi)>0)hi=NaN;else for(let n=0;n<60;n++){const m=(lo+hi)/2;if(ret(b,m)>0)lo=m;else hi=m}
-    return {b,r,anual:Math.pow(1+r,1/Math.max(an(fo),.05))-1,be:isNaN(hi)?null:(M.embi||0)+hi*1e4}}).sort((a,b)=>b.r-a.r);
+  const antes=B.filter(b=>fd(b.vto)>T0&&fd(b.vto)<=fo).map(b=>({b,r:cobro(b)/b.precio-1}));
+  B.forEach(b=>b._l=lamHoy(b,Rc));
+  const R=B.filter(b=>fd(b.vto)>fo).map(b=>{const r=ret(b,rp);let be=null;
+    if(b._l>0&&ret(b,20000)<0&&ret(b,0)>0){let lo=0,hi=20000;for(let n=0;n<50;n++){const m=(lo+hi)/2;if(ret(b,m)>0)lo=m;else hi=m}be=lo}
+    return {b,r,anual:Math.pow(1+r,1/Math.max(an(fo),.05))-1,be,nunca:ret(b,0)<=0}}).sort((a,b)=>b.r-a.r);
   const ext=Math.max(.05,...R.map(x=>Math.abs(x.r)));
   if(!R.length){document.getElementById('ro-out').innerHTML='<p class="clave">Todos los bonos vencen antes de esa fecha: elegí una más cercana.</p>';return}
-  document.getElementById('ro-out').innerHTML=`<p class="clave">Si el riesgo país está en <b>${nf(rp,0)} pb</b> el ${iso(fo).split('-').reverse().join('/')} (hoy ${nf(M.embi||0,0)}), el que más gana es <b>${R[0].b.id}</b> (${pc(R[0].r)}) y el que menos, <b>${R[R.length-1].b.id}</b> (${pc(R[R.length-1].r)}).</p>`+
+  document.getElementById('ro-out').innerHTML=`<p class="clave">Si el riesgo país está en <b>${nf(rp,0)} pb</b> el ${iso(fo).split('-').reverse().join('/')} (hoy ${nf(M.embi||0,0)}), el que más gana es <b>${R[0].b.id}</b> (${pc(R[0].r)}) y el que menos, <b>${R[R.length-1].b.id}</b> (${pc(R[R.length-1].r)}).</p
+    `<p class="leyenda">Supone que pagan todo hasta esa fecha y que ese día el mercado los valúa con ese riesgo país: lo que cobraste más lo que vale el bono, contra lo que pagás hoy.</p>`+
     barras(R.map(x=>[x.b.id,x.b.ley,x.r,pc(x.r)]),ext)+
     (antes.length?`<p class="leyenda">Vencen antes del ${iso(fo).split('-').reverse().join('/')} y no dependen del riesgo país de ese día: ${antes.map(x=>`<b>${x.b.id}</b> (${pc(x.r)} si paga todo)`).join(', ')}. Con un riesgo país así de alto, que paguen es justamente lo dudoso.</p>`:'')+
     `<details class="detalle"><summary>Tabla, con el riesgo país máximo para no perder</summary><div class="tabla"><table><tr><th>Bono</th><th>Ley</th><th class="n">Precio hoy (MEP)</th><th class="n">Retorno</th><th class="n">Anual</th><th class="n">No perdés si el riesgo país queda debajo de</th></tr>`+
-    R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n ${x.r>=0?'pos':'neg'}"><b>${pc(x.r)}</b></td><td class="n">${pc(x.anual)}</td><td class="n">${x.be==null?'gana siempre':nf(x.be,0)+' pb'}</td></tr>`).join('')+'</table></div></details>'}
+    R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n ${x.r>=0?'pos':'neg'}"><b>${pc(x.r)}</b></td><td class="n">${pc(x.anual)}</td><td class="n">${x.nunca?'pierde igual':x.be==null?'gana siempre':nf(x.be,0)+' pb'}</td></tr>`).join('')+'</table></div></details>'}
 
 // ---------- 3. ¿Barato o caro para vos? ----------
 function vEsp(b,l,R){let v=0,sa=1;for(const [f,i,am] of b.fl){const t=an(fd(f)),s=Math.exp(-l*t),d=df(t);v+=(i+am)*s*d+R*b.vivo[f]*(sa-s)*d;sa=s}return v}
@@ -157,8 +168,8 @@ def seccion(datos: dict) -> str:
 <div id="re-out"></div>
 </div>
 <div class="panel" id="hu-ro" hidden>
-<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un riesgo país y una fecha.</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto ganaría cada bono si el riesgo país llega a ese nivel en esa fecha (cupones incluidos).</span></div></div>
-<div class="ctr">{rng("ro-rp", 200, 3000, 25, 600, "Riesgo país objetivo")}<label>En la fecha<input type="date" id="ro-f"></label></div>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un riesgo país y una fecha.</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto ganaría cada bono si el riesgo país llega a ese nivel en esa fecha (cupones incluidos). Con riesgo país muy alto, todos se acercan al recupero.</span></div></div>
+<div class="ctr">{rng("ro-rp", 200, 3000, 25, 600, "Riesgo país objetivo")}<label>En la fecha<input type="date" id="ro-f"></label>{rng("ro-r", 10, 70, 1, 35, "Recupero si hay default (% del capital)")}</div>
 <div id="ro-out"></div>
 </div>
 <div class="panel" id="hu-bc" hidden>
@@ -168,7 +179,7 @@ def seccion(datos: dict) -> str:
 </div>
 <p class="mut">Reestructuración: se cobra todo hasta la fecha del default; por el capital que quedaba se recibe un bono nuevo (quita, cupón semestral, años sin
 amortizar, amortización en cuotas iguales) valuado al rendimiento de salida en esa fecha. "Total vs precio" suma lo cobrado antes y el valor del bono nuevo, sin descontar.
-Riesgo país objetivo: cada bono se valúa en la fecha a su TIR MEP de hoy más el cambio del riesgo país (desplazamiento paralelo), sumando los cupones cobrados.
+Riesgo país objetivo: cada bono tiene hoy una intensidad de default que explica su precio (con el recupero elegido, descontando a la curva cero cupón de EE.UU.); en la fecha esa intensidad se multiplica por riesgo país objetivo / riesgo país de hoy y el bono se valúa como valor esperado (si paga, el pago; si cae, el recupero sobre el capital que quede), sumando lo cobrado hasta la fecha. Así, con riesgo país alto los bonos cortos también caen hacia el recupero, como en 2019.
 Barato o caro: intensidad de default constante por bono que iguala el valor esperado de sus pagos (descontado a la curva cero cupón de EE.UU.) al precio; es neutral al
 riesgo (un techo de la probabilidad real). Precios de la especie D (dólar MEP).</p>
 </div>
