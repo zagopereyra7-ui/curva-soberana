@@ -274,7 +274,8 @@ const stockFx=(A.privados[0]*(1-pct(MO.privados,'pesos')-pct(MO.privados,'cer'))
 const acum=(v,st)=>{const o=[];let a=0;for(let t=0;t<=N;t++){a+=(v[t]||0);o.push(Math.min(1,a/st))}return o};
 const renovPe=acum(vPe,stockPe), renovFx=acum(vFx,stockFx);
 const sup0=M.superavit?M.superavit.valor:1.5, pibPesos=M.superavit?M.superavit.pib_pesos_millones:null;
-const base={g:3,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1),imulti:+HOY.multi.toFixed(1),beta:5};
+const G_HIST=2.2;   // crecimiento real promedio 2004-2025 (EMAE)
+const base={g:G_HIST,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1),imulti:+HOY.multi.toFixed(1),beta:5};
 const ESC={base:['Mercado de hoy',{}],crisis:['Salto del dólar',{dq:40,g:2}],fuerte:['Crecimiento fuerte',{g:5,iusd:Math.max(6,+MKT.usd.toFixed(1)-3)}],
   sin:['Sin superávit',{pb:0}],barata:['Vuelve a financiarse barato',{iusd:7,rp:2}]};
 let st={...base}, vista='bruta', abanico=false;
@@ -288,7 +289,9 @@ function proyectar(s,pbO,sh){
     // el riesgo país sube beta pb por cada punto de deuda (con privados y organismos) por encima de la de hoy
     const extra=s.beta*(mercado()-m0)/100+(e?e.sp:0);
     const fxF=(i)=>(1+i/100)*(1+dq)/((1+PI/100)*(1+g)), rF=r=>(1+r/100)/(1+g);
-    P.fx*=fxF(HOY.usd+(s.iusd+extra-HOY.usd)*w); P.cer*=rF(HOY.cer+(s.rcer-HOY.cer)*wp); P.pe*=rF(HOY.pesos+(s.rp-HOY.pesos)*wp);
+    P.fx*=fxF(HOY.usd+(s.iusd+extra-HOY.usd)*w);
+    const erp=e?e.rp:0;   // sacudón a la tasa real en pesos (afecta la deuda en pesos y CER que se renueva)
+    P.cer*=rF(HOY.cer+(s.rcer+erp-HOY.cer)*wp); P.pe*=rF(HOY.pesos+(s.rp+erp-HOY.pesos)*wp);
     Mu*=fxF(s.imulti);                                           // organismos: siguen cobrando su tasa
     Ag.fx*=fxF(HOY.usd); Ag.cer*=rF(HOY.cer); Ag.pe*=rF(HOY.pesos); // deuda entre organismos del Estado: a la tasa de hoy
     const pr=P.fx+P.cer+P.pe; if(pr>0){const k=Math.max(0,(pr-pb)/pr);P.fx*=k;P.cer*=k;P.pe*=k}   // el superávit cancela deuda con privados
@@ -299,16 +302,19 @@ const COL={p:'#c8321e',m:'#b45309',a:'#8a8a94'};
 // Abanico: sacudones anuales calibrados con la historia argentina (crecimiento 2004-2025: desvío 5,5 pp; dólar real ~20%;
 // riesgo país ~300 pb, persistente; superávit ±1 pp). Un factor común hace que los años malos vengan juntos:
 // menos crecimiento, más dólar, más riesgo país y menos superávit.
-const SD={g:5,dq:20,sp:3,pb:1}, CAMINOS=500;
+const SD={g:5,dq:18,sp:3,rp:3,pb:1}, RHO_Q=.7, RHO_R=.6, CAMINOS=500;   // RHO_Q: el dólar real corrige ~la mitad del desvío en 2 años
 function azar(seed){let a=seed>>>0;return ()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296}}
 function normal(r){let u=0;while(!u)u=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*r())}
 let SACU=null;
 function sacudones(){if(SACU)return SACU;const r=azar(20261201);SACU=[];
-  for(let c=0;c<CAMINOS;c++){const path=[];let sp=0;
+  for(let c=0;c<CAMINOS;c++){const path=[];let sp=0,rp=0,q=0;
     for(let t=0;t<N;t++){const z=normal(r),k=Math.SQRT1_2;
-      sp=.6*sp+SD.sp*(k*z+k*normal(r));
-      path.push({g:SD.g*(-k*z+k*normal(r)),dq:SD.dq*(k*z+k*normal(r)),sp,pb:SD.pb*(-k*z+k*normal(r))})}
+      sp=RHO_R*sp+SD.sp*(k*z+k*normal(r));
+      rp=RHO_R*rp+SD.rp*(k*z+k*normal(r));
+      const q1=RHO_Q*q+SD.dq*(k*z+k*normal(r)), dq=(1+q1/100)/(1+q/100)*100-100; q=q1;   // nivel del dólar real (desvío %) que vuelve a su promedio
+      path.push({g:SD.g*(-k*z+k*normal(r)),dq,sp,rp,pb:SD.pb*(-k*z+k*normal(r))})}
     SACU.push(path)}return SACU}
+const r5=x=>{const v=Math.round(x*20)*5;return v===0&&x>0?'menos de 5':String(v)};
 function percentiles(s){const tr=sacudones().map(sh=>proyectar(s,null,sh).map(p=>p[1]));
   const q=(arr,x)=>{const a=arr.slice().sort((u,v)=>u-v);return a[Math.min(a.length-1,Math.floor(x*a.length))]};
   const out=[];for(let t=0;t<=N;t++){const col=tr.map(c=>c[t]);out.push([q(col,.1),q(col,.25),q(col,.5),q(col,.75),q(col,.9)])}
@@ -357,7 +363,7 @@ function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.va
   if(ab){const b=ab.bandas[N];
     $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, camino del medio</small><b>${nf(b[2],0)}% del PIB</b><span>hoy ${nf(d0,1)}%</span></div>`+
      `<div class="kpi"><small>8 de cada 10 caminos terminan entre</small><b>${nf(b[0],0)}% y ${nf(b[4],0)}%</b><span>del PIB en ${anio0+N}</span></div>`+
-     `<div class="kpi"><small>Probabilidad de terminar más alta que hoy</small><b class="${ab.pSube>.5?'sube':'baja'}">${nf(ab.pSube*100,0)}%</b><span>y de pasar el 100% del PIB: ${nf(ab.p100*100,0)}%</span></div>`}
+     `<div class="kpi"><small>Termina más alta que hoy</small><b class="${ab.pSube>.5?'sube':'baja'}">en ${r5(ab.pSube)} de cada 100 caminos</b><span>pasa el 100% del PIB en ${r5(ab.p100)} de cada 100</span></div>`}
   else $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, si nada cambia</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${nf(fin,0)}% del PIB</b><span>hoy ${nf(d0,1)}% (${M.periodo})</span></div>`+
    `<div class="kpi"><small>Cambio en ${N} años</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${c>0?'+':''}${nf(c||0,0)} pp</b><span>${cambio>.5?'la deuda sube':cambio<-.5?'la deuda baja':'se mantiene'}</span></div>`+
    `<div class="kpi"><small>Superávit primario que la deja igual</small><b>${nf(est,1)}% del PIB</b><span>${pesos(est)}; supuesto ${nf(st.pb,1)}%</span></div>`;
@@ -392,7 +398,7 @@ def seccion(datos: dict | None) -> str:
 <div class="chips" id="ds-esc" style="margin:0 0 8px"></div>
 <div class="fila"><span>Ver:</span><div class="chips"><button type="button" class="chip on" data-a="no">Un camino (tus supuestos)</button><button type="button" class="chip" data-a="si">Abanico: 500 caminos con sacudones como los de la historia argentina</button></div></div>
 <div class="ctr">
-{rng("g", "Crecimiento real por año", -4, 7, .5, "del PIB")}
+{rng("g", "Crecimiento real por año", -4, 7, .1, "del PIB; por defecto el promedio 2004-2025 (2,2%)")}
 {rng("pb", "Superávit primario por año", -3, 5, .1, (f"en % del PIB; hoy {sup['valor']:.1f}% (12 meses a {sup['hasta']})".replace(".", ",") if sup else "en % del PIB"))}
 {rng("iusd", "Tasa en dólares para la deuda nueva con privados", 3, 20, .5, "la deuda que vence con privados se renueva a esta tasa")}
 {rng("dq", "Suba del dólar real el primer año", -20, 60, 5, "devaluación por encima de la inflación (tipo de cambio real)")}
@@ -419,7 +425,7 @@ Montos: la Secretaría de Finanzas expresa toda la deuda en dólares, también l
 la deuda con organismos del propio Estado (BCRA, FGS, Banco Nación) se renueva a la tasa que paga hoy. Tasa de mercado en dólares: riesgo país + Treasury a 10 años; en pesos y CER, la mediana de las TIR de la página
 (en pesos, menos la inflación que descuenta el mercado a 3 meses, anualizada: es solo una referencia para 10 años). Dólar linked y euros se tratan como moneda extranjera.
 Riesgo país: la tasa de la deuda nueva en dólares sube lo que elijas (pb) por cada punto del PIB que la deuda con privados y organismos quede por encima de la de hoy (por defecto 5 pb; las estimaciones para emergentes suelen ir de 2 a 10 pb, más en países con historia de default).
-Abanico: 500 caminos con sacudones anuales calibrados con la historia (crecimiento 2004-2025: desvío de 5,5 pp; dólar real ~20%; riesgo país ~300 pb con persistencia; superávit ±1 pp), con un factor común para que los años malos vengan juntos. Es una calibración simple, no un modelo estimado.
+Abanico: 500 caminos con sacudones anuales calibrados con la historia (crecimiento 2004-2025: promedio 2,2% y desvío de 5,5 pp; dólar real: sacudones de ~18% que se corrigen a la mitad en unos 2 años; riesgo país ~300 pb y tasa real en pesos ±3 pp, ambos persistentes; superávit ±1 pp), con un factor común (correlación 0,5, elegida, no estimada) para que los años malos vengan juntos. Es una calibración simple, no un modelo estimado: los resultados se informan redondeados ("en X de cada 100 caminos") porque con 500 caminos el error de simulación es de 2 a 3 puntos. No incluye reestructuraciones: en los caminos más altos, antes habría una.
 Simplificaciones: en el camino único, crecimiento constante y suba del dólar real solo el primer año;
 no hay deuda que aparezca por fuera del déficit (reconocimientos, valuación, letras al BCRA), que en Argentina fue importante. El 154% de 2023 es por medir la deuda en dólares al tipo de cambio de fin de año, justo después de la devaluación.</p>
 </div>
