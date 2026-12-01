@@ -1,22 +1,26 @@
 """¿La deuda sube o baja? Simulador de sostenibilidad de la deuda pública (Administración Central).
 
-Datos de partida (oficiales, se actualizan solos):
-  - Secretaría de Finanzas, "Datos trimestrales de la deuda" (Excel): deuda bruta en % del PIB y su historia (A.4.7),
-    composición por moneda (A.1.4), tasa promedio que paga hoy cada tipo de deuda (A.1.5) y vida promedio.
-  - Resultado primario del Sector Público Nacional (IMIG, base caja, datos.gob.ar) y PIB nominal (INDEC): superávit
-    primario de los últimos 12 meses en % del PIB.
-  - Lo que pide el mercado hoy: TIR promedio de los bonos en dólares, de la tasa fija en pesos y de los CER (página).
+Versión 2 (01/12/2026), después de la crítica "como ministro" y "como profesor de deuda pública":
+  1. La deuda se separa por ACREEDOR: privados (se renueva a tasa de mercado), organismos multilaterales y bilaterales
+     (FMI, BID, Banco Mundial...: siguen cobrando su tasa, ~5%, no el riesgo país) y agencias del propio sector público
+     (BCRA, FGS, Banco Nación: deuda entre organismos del Estado, a la tasa que paga hoy).
+  2. La renovación sigue el PERFIL REAL DE VENCIMIENTOS de títulos y letras (Secretaría de Finanzas, A.3.6), no 1/vida.
+  3. Se puede ver la deuda bruta (la oficial) o solo la deuda con privados y organismos (sin la deuda entre organismos del
+     Estado), y cuánto vence cada año (necesidades de financiamiento) en dólares y en % del PIB.
+  4. El superávit se traduce a pesos (billones por año).
 
-Dinámica, año por año y en % del PIB, separada por tipo de deuda:
-  moneda extranjera:  d' = d · (1 + i$) · (1 + Δq) / ((1 + π*) · (1 + g))
-  CER:                d' = d · (1 + r_cer) / (1 + g)
-  pesos sin CER:      d' = d · (1 + r_pesos) / (1 + g)
-  total:              D' = suma − superávit primario
-  g = crecimiento real, Δq = suba del dólar real (tipo de cambio real), π* = inflación de EE.UU.
-Tasas: cada año vence una parte de la deuda (1 / vida promedio) y se renueva a la tasa de mercado; la tasa de cada tipo
-pasa de la que paga hoy a la de mercado a ese ritmo. Simplificaciones: no hay deuda nueva por fuera del déficit, el
-superávit primario es el del Sector Público Nacional (la deuda es de la Administración Central) y la inflación de EE.UU.
-es fija. Correr: python sostenibilidad.py (imprime los datos de partida).
+Datos de partida (oficiales, se actualizan solos):
+  - Secretaría de Finanzas, Excel trimestral: historia de deuda/PIB (A.4.7), tasas promedio (A.1.5), vencimientos (A.3.6).
+  - Secretaría de Finanzas, presentación trimestral (PDF): deuda por acreedor y moneda de privados y del sector público.
+  - Resultado primario del Sector Público Nacional (IMIG, base caja) y PIB nominal (INDEC, trimestral anualizado).
+  - Mercado de hoy: riesgo país + Treasury 10 años (deuda nueva en dólares); TIR de la tasa fija y de los CER (página).
+
+Dinámica, año por año, en % del PIB y por grupo (acreedor × moneda):
+  moneda extranjera:  d' = d · (1 + i) · (1 + Δq) / ((1 + π*) · (1 + g))
+  CER y pesos:        d' = d · (1 + r) / (1 + g)                (r real)
+  El superávit primario cancela deuda con privados. Tasa de los privados: pasa de la que paga hoy a la de mercado según la
+  parte de títulos y letras que ya venció (perfil A.3.6). Simplificaciones en la nota de la página.
+Correr: python sostenibilidad.py (imprime los datos de partida).
 """
 from __future__ import annotations
 
@@ -31,25 +35,50 @@ FUENTES = BASE / "datos" / "fuentes"
 CACHE = BASE / "datos" / "sostenibilidad.json"
 PAGINA_DEUDA = "https://www.argentina.gob.ar/economia/finanzas/datos-trimestrales-de-la-deuda"
 UA = {"User-Agent": "Mozilla/5.0"}
+# Respaldo si el PDF cambia de formato (presentación del 2do. trimestre 2026)
+ACREEDORES_RESPALDO = {"agencias": [197213, 29.7], "privados": [177738, 26.8], "elegible": [2403, 0.4], "multi": [99247, 14.9], "total": [474198, 71.4]}
+MONEDA_RESPALDO = {"privados": {"pesos": 20.0, "cer": 27.1, "dl": 4.2, "usd": 45.6, "eur": 3.0},
+                   "agencias": {"pesos": 27.4, "cer": 40.0, "dl": 1.1, "usd": 31.5}}
 
 
-def _bajar_excel() -> Path:
-    """El Excel más reciente de la Secretaría de Finanzas (si no se puede bajar, el último guardado)."""
+def _links() -> dict[str, str]:
+    html = urllib.request.urlopen(urllib.request.Request(PAGINA_DEUDA, headers=UA), timeout=40).read().decode("utf-8", "ignore")
+    out = {}
+    m = re.search(r'href="(https://www\.argentina\.gob\.ar/sites/default/files/deuda_publica_[\d-]+[^"]*\.xlsx)"', html)
+    if m:
+        out["xlsx"] = m.group(1)
+    m = re.search(r'href="(https://www\.argentina\.gob\.ar/sites/default/files/presentacion_grafica[^"]*\.pdf)"', html)
+    if m:
+        out["pdf"] = m.group(1)
+    return out
+
+
+def _bajar(url: str, nombre: str) -> Path:
     FUENTES.mkdir(parents=True, exist_ok=True)
+    destino = FUENTES / nombre
+    if not destino.exists():
+        destino.write_bytes(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120).read())
+    return destino
+
+
+def _ultimo(patron: str) -> Path | None:
+    g = sorted(FUENTES.glob(patron), key=lambda p: p.stat().st_mtime)
+    return g[-1] if g else None
+
+
+def _fuentes() -> tuple[Path, Path | None]:
+    """Excel y PDF más recientes de la Secretaría de Finanzas (si no se pueden bajar, los últimos guardados)."""
     try:
-        html = urllib.request.urlopen(urllib.request.Request(PAGINA_DEUDA, headers=UA), timeout=40).read().decode("utf-8", "ignore")
-        link = re.search(r'href="(https://www\.argentina\.gob\.ar/sites/default/files/deuda_publica_[\d-]+[^"]*\.xlsx)"', html).group(1)
-        nombre = re.search(r"deuda_publica_(\d\d-\d\d-\d{4})", link).group(1)
-        destino = FUENTES / f"deuda_publica_{nombre}.xlsx"
-        if not destino.exists():
-            destino.write_bytes(urllib.request.urlopen(urllib.request.Request(link, headers=UA), timeout=120).read())
-        return destino
+        ln = _links()
+        x = _bajar(ln["xlsx"], "deuda_publica_" + re.search(r"deuda_publica_(\d\d-\d\d-\d{4})", ln["xlsx"]).group(1) + ".xlsx")
+        p = _bajar(ln["pdf"], ln["pdf"].rsplit("/", 1)[1]) if ln.get("pdf") else _ultimo("presentacion*.pdf")
+        return x, p
     except Exception as e:  # noqa: BLE001
-        print("deuda (Excel):", e)
-        guardados = sorted(FUENTES.glob("deuda_publica_*.xlsx"), key=lambda p: p.stat().st_mtime)
-        if not guardados:
+        print("deuda (Secretaría de Finanzas):", e)
+        x = _ultimo("deuda_publica_*.xlsx")
+        if not x:
             raise
-        return guardados[-1]
+        return x, _ultimo("presentacion*.pdf")
 
 
 def _serie(sid: str, desde: str = "2023-01-01") -> list:
@@ -57,42 +86,54 @@ def _serie(sid: str, desde: str = "2023-01-01") -> list:
     return json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "curl/8.4.0"}), timeout=40))["data"]
 
 
-def leer_deuda(xlsx: Path) -> dict:
+def _num(s: str) -> float:
+    return float(s.replace(".", "").replace(",", ".").replace("%", ""))
+
+
+def leer_pdf(pdf: Path | None) -> tuple[dict, dict, str]:
+    """Deuda por acreedor (mill. US$ y % PIB) y moneda de la deuda con privados y con el sector público."""
+    if not pdf:
+        return ACREEDORES_RESPALDO, MONEDA_RESPALDO, "respaldo"
+    try:
+        from pypdf import PdfReader
+        txt = [p.extract_text() or "" for p in PdfReader(str(pdf)).pages]
+        # tabla "por acreedor": filas de 10 números (dos fechas); se toma la segunda fecha
+        pag = next(t for t in txt if "por acreedor" in t and "Agencias del Sector" in t and "mill de U$S" in t)
+        filas = re.findall(r"^(-?[\d.]+) [\d,]+% [\d,]+% [\d,]+% (-?[\d.]+) [\d,]+% ([\d,]+)% [\d,]+%", pag, re.M)
+        if len(filas) < 5:
+            raise ValueError("tabla por acreedor")
+        claves = ["agencias", "privados", "elegible", "multi", "total"]
+        acre = {k: [_num(f[1]), _num(f[2])] for k, f in zip(claves, filas[:5])}
+
+        def monedas(clave: str) -> dict:
+            t = next(t for t in txt if re.search(clave.replace("úblico", "[uú�]blico"), t) and "DEUDA POR TIPO DE MONEDA" in t)
+            t = t[t.index("DEUDA POR TIPO DE MONEDA") - 400:] if "DEUDA POR TIPO DE MONEDA" in t else t
+            plano = re.sub(r"\s+", " ", t)
+            sacar = lambda rx: (lambda m: _num(m.group(1)) if m else 0.0)(re.search(rx + r" ([\d,]+)%", plano))
+            return {"pesos": sacar(r"Pesos(?! ajust| D)"), "cer": sacar(r"Pesos ajustables por CER"), "dl": sacar(r"Pesos D[oó]lar Linked"),
+                    "usd": sacar(r"D[oó]lares"), "eur": sacar(r"Euros")}
+        mon = {"privados": monedas("en poder del Sector Privado"), "agencias": monedas("en poder del Sector Público")}
+        for k, v in mon.items():
+            if not 95 <= sum(v.values()) <= 101:
+                raise ValueError(f"monedas {k}: {v}")
+        return acre, mon, pdf.name
+    except Exception as e:  # noqa: BLE001
+        print("deuda (PDF por acreedor):", e)
+        return ACREEDORES_RESPALDO, MONEDA_RESPALDO, "respaldo"
+
+
+def leer_excel(xlsx: Path) -> dict:
     import openpyxl
     wb = openpyxl.load_workbook(xlsx, read_only=True, data_only=True)
     out: dict = {"fuente": xlsx.name}
-    # A.4.7: historia en % del PIB y vida promedio
     filas = [r for r in wb["A.4.7"].iter_rows(values_only=True)]
     cab = next(r for r in filas if r and "INDICADORES " in r)
     i0 = cab.index("INDICADORES ") + 1
     etiquetas = [str(x).replace("(1)", "").strip() for x in cab[i0:] if x is not None]
-
-    def fila(texto: str, n: int = 0):
-        hallados = [r for r in filas if r and any(isinstance(x, str) and x.strip().startswith(texto) for x in r[:3])]
-        r = hallados[n]
-        vals = [x for x in r[i0:]][:len(etiquetas)]
-        return [float(x) if isinstance(x, (int, float)) else None for x in vals]
-
-    deuda_pib = fila("Deuda Bruta de la Administraci")      # el primero es "Excluida la elegible..."; el segundo, el total
     total = [r for r in filas if r and any(isinstance(x, str) and x.strip() == "Deuda Bruta de la Administración Central" for x in r[:3])]
-    if total:
-        deuda_pib = [float(x) if isinstance(x, (int, float)) else None for x in total[0][i0:]][:len(etiquetas)]
-    out["historia"] = [[e, round(v * 100, 2)] for e, v in zip(etiquetas, deuda_pib) if v is not None]
-    vida = fila("Vida Promedio")
-    out["vida"] = next(v for v in reversed(vida) if v)
+    out["historia"] = [[e, round(float(v) * 100, 2)] for e, v in zip(etiquetas, total[0][i0:]) if isinstance(v, (int, float))]
     out["periodo"] = out["historia"][-1][0]
-    # A.1.4: composición por moneda (sobre el total)
-    comp = {}
-    for r in wb["A.1.4"].iter_rows(values_only=True):
-        lab = next((x for x in r if isinstance(x, str)), None) if r else None
-        if lab:
-            k = lab.strip()
-            nums = [x for x in r if isinstance(x, (int, float))]
-            if k in ("TOTAL", "Moneda extranjera", "Deuda ajustable por CER", "Deuda no ajustable por CER") and len(nums) >= 6:
-                comp[k] = nums[4]
-    out["participacion"] = {"usd": comp["Moneda extranjera"] / comp["TOTAL"], "cer": comp["Deuda ajustable por CER"] / comp["TOTAL"],
-                            "pesos": comp["Deuda no ajustable por CER"] / comp["TOTAL"]}
-    # A.1.5: tasa promedio que paga hoy cada tipo
+    # A.1.5: tasa promedio que paga hoy cada tipo (la primera cifra de cada fila)
     tasas = {}
     for r in wb["A.1.5"].iter_rows(values_only=True):
         lab = next((x for x in r if isinstance(x, str)), None) if r else None
@@ -100,23 +141,56 @@ def leer_deuda(xlsx: Path) -> dict:
         if lab and nums:
             tasas.setdefault(lab.strip(), float(nums[0]))
     out["tasa_hoy"] = {"usd": tasas.get("Deuda en dólares estadounidenses"), "cer": tasas.get("Deuda en pesos ajustables por CER"),
-                       "pesos_nominal": tasas.get("Deuda en pesos no ajustables por CER")}
+                       "pesos_nominal": tasas.get("Deuda en pesos no ajustables por CER"), "multi": tasas.get("Deuda en Derechos especiales de giro")}
+    # A.3.6: perfil anual de vencimientos (miles de US$)
+    f36 = [r for r in wb["A.3.6"].iter_rows(values_only=True)]
+    cab = next(r for r in f36 if r and any(isinstance(x, str) and "TIPO DE ACREEDOR" in x for x in r))
+    j0 = next(i for i, x in enumerate(cab) if isinstance(x, str) and "TIPO DE ACREEDOR" in x) + 1
+    anios = [str(x) for x in cab[j0:] if x is not None][:-1]           # sin la columna TOTAL
+    bloques: dict[str, dict] = {}
+    actual = None
+    for r in f36:
+        lab = next((x for x in r if isinstance(x, str)), None) if r else None
+        if not lab:
+            continue
+        k = lab.strip()
+        vals = [float(x) / 1e6 if isinstance(x, (int, float)) else 0.0 for x in r[j0:j0 + len(anios)]]
+        if k in ("CAPITAL", "INTERÉS"):
+            if actual:
+                bloques[actual][k.lower()] = vals
+        elif not k.startswith("Como"):
+            actual = k if k in ("TÍTULOS PÚBLICOS", "LETRAS DEL TESORO", "ORGANISMOS INTERNACIONALES", "ORGANISMOS OFICIALES", "TOTAL", "PRÉSTAMOS") else None
+            if actual:
+                bloques[actual] = {"servicios": vals}
+    out["vencimientos"] = {"anios": anios, "bloques": bloques}
+    # A.3.7: capital que vence por año, en pesos y en moneda extranjera (millones de US$)
+    f37 = [r for r in wb["A.3.7"].iter_rows(values_only=True)]
+    cab = next(r for r in f37 if r and 2026 in r or (r and any(isinstance(x, int) and 2020 < x < 2100 for x in r)))
+    j = next(i for i, x in enumerate(cab) if isinstance(x, int))
+    anios37 = [str(x) for x in cab[j:] if isinstance(x, int)]
+    for r in f37:
+        lab = (next((x for x in r if isinstance(x, str)), "") or "").strip()
+        if lab in ("TOTAL DEUDA DENOMINADA EN PESOS", "TOTAL DEUDA EN MONEDA EXTRANJERA"):
+            clave = "pesos" if "PESOS" in lab else "fx"
+            out["vencimientos"][clave] = [float(x) / 1000 if isinstance(x, (int, float)) else 0.0 for x in r[j:j + len(anios37)]]
+    out["vencimientos"]["anios37"] = anios37
     return out
 
 
 def superavit_12m() -> dict | None:
-    """Resultado primario del SPN de los últimos 12 meses en % del PIB nominal (PIB de los últimos 4 trimestres llevado al
-    mismo período con la inflación)."""
+    """Resultado primario del SPN de los últimos 12 meses en % del PIB nominal (PIB de los últimos 4 trimestres, que el INDEC
+    publica anualizado, llevado al mismo período con la inflación)."""
     try:
         prim = _serie("452.3_RESULTADO_RIO_0_M_18_54")[-12:]
-        pib = _serie("166.2_PPIB_0_0_3")[-4:]                   # trimestral, en valores anualizados
+        pib = _serie("166.2_PPIB_0_0_3")[-4:]
         import instrumentos as I
         ipc = I.serie_bcra(28, "2025-01-01", date.today().isoformat())       # inflación interanual
         inf = ipc[max(ipc)] / 100
-        meses = (date.fromisoformat(prim[-1][0]).year - date.fromisoformat(pib[-1][0]).year) * 12 + \
-                date.fromisoformat(prim[-1][0]).month - date.fromisoformat(pib[-1][0]).month - 1
-        pib_12m = sum(v for _, v in pib) / len(pib) * (1 + inf)   # la serie del INDEC viene anualizada: promedio, no suma ** (max(0, meses) / 12)
-        return {"valor": sum(v for _, v in prim) / pib_12m * 100, "hasta": prim[-1][0][:7]}
+        fp, fq = date.fromisoformat(prim[-1][0]), date.fromisoformat(pib[-1][0])
+        # centro de la ventana del superávit (12 meses) contra centro de la del PIB (4 trimestres): meses de diferencia
+        meses = (fp.year - fq.year) * 12 + fp.month - fq.month - 4.5
+        pib_12m = sum(v for _, v in pib) / len(pib) * (1 + inf) ** (max(0.0, meses) / 12)
+        return {"valor": sum(v for _, v in prim) / pib_12m * 100, "hasta": prim[-1][0][:7], "pib_pesos_millones": pib_12m}
     except Exception as e:  # noqa: BLE001
         print("superávit primario:", e)
         return None
@@ -125,7 +199,9 @@ def superavit_12m() -> dict | None:
 def exportar(sim: dict | None) -> dict | None:
     """Datos de partida + tasas de mercado de hoy (de los activos del simulador)."""
     try:
-        base = leer_deuda(_bajar_excel())
+        xlsx, pdf = _fuentes()
+        base = leer_excel(xlsx)
+        base["acreedores"], base["monedas"], base["fuente_pdf"] = leer_pdf(pdf)
         base["superavit"] = superavit_12m()
         CACHE.write_text(json.dumps(base, ensure_ascii=False), encoding="utf-8")
     except Exception as e:  # noqa: BLE001
@@ -139,7 +215,6 @@ def exportar(sim: dict | None) -> dict | None:
         def mediana(tipo, k):
             xs = sorted(a[k] for a in sim["activos"] if a["tipo"] == tipo and a.get(k) is not None)
             return xs[len(xs) // 2] if xs else None
-        # deuda nueva en dólares: costo de financiarse = riesgo país + Treasury 10 años (si no hay, la mediana de los bonos)
         usd = None
         try:
             g = json.loads((BASE / "datos" / "mercados_globales.json").read_text(encoding="utf-8"))
@@ -159,8 +234,9 @@ ESTILOS = """
 #ds .ctr output{font-size:15px;color:var(--fg);font-weight:700;font-variant-numeric:tabular-nums}
 #ds .ctr input[type=range]{accent-color:var(--acento)}
 #ds .ctr small{font-size:11px;color:var(--mut);font-weight:400}
-#ds .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
-#ds .chips span{font-size:12.5px;color:var(--mut)}
+#ds .fila{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 12px}
+#ds .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#ds .chips span,#ds .fila>span{font-size:12.5px;color:var(--mut)}
 #ds .chip{font:inherit;font-size:12.5px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--fg);cursor:pointer}
 #ds .chip.on{border-color:var(--acento);color:var(--acento);font-weight:600;background:var(--hover)}
 #ds .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:0 0 12px}
@@ -170,97 +246,144 @@ ESTILOS = """
 #ds .kpi span{font-size:12.5px;color:var(--mut)}
 #ds .sube{color:var(--pierde)}#ds .baja{color:var(--gana)}
 #ds details.mas{margin:-4px 0 12px}#ds details.mas summary{cursor:pointer;font-size:13px;color:var(--acento)}
-#ds-graf svg{display:block;width:100%}
+#ds-graf svg,#ds-venc svg{display:block;width:100%}
 #ds .ds-ref{font-size:12.5px;color:var(--mut);margin:6px 0 10px}
+#ds h3{font-size:16px;margin:22px 0 4px}
+#ds .ley{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mut);margin:4px 0 6px}#ds .ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 """
 
 SCRIPT = r"""<script>(()=>{
-const M=JSON.parse(document.getElementById('ds-datos').textContent),P=M.participacion,T=M.tasa_hoy,K=M.mercado||{};
+const M=JSON.parse(document.getElementById('ds-datos').textContent),T=M.tasa_hoy,K=M.mercado||{},A=M.acreedores,MO=M.monedas;
 const $=id=>document.getElementById(id), nf=(v,d=1)=>(+v).toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
-const d0=M.historia[M.historia.length-1][1], anio0=new Date().getFullYear(), N=10, PI=2.5;
-// inflación esperada anual (breakeven de la página) para pasar a real la tasa en pesos
-const infA=K.infl_mensual?(Math.pow(1+K.infl_mensual/100,12)-1)*100:25;
-const real=(nom)=>((1+nom/100)/(1+infA/100)-1)*100;
-const HOY={usd:(T.usd||.03)*100, cer:(T.cer||.005)*100, pesos:real((T.pesos_nominal||.3)*100)};
+const anio0=new Date().getFullYear(), N=10, PI=2.5, dTot=A.total[1], pibUSD=A.total[0]/A.total[1]*100/1000;   // PIB en miles de millones de US$
+const infA=K.infl_mensual?(Math.pow(1+K.infl_mensual/100,12)-1)*100:25, real=n=>((1+n/100)/(1+infA/100)-1)*100;
+const HOY={usd:(T.usd||.033)*100, cer:(T.cer||.005)*100, pesos:real((T.pesos_nominal||.3)*100), multi:(T.multi||.05)*100};
 const MKT={usd:K.usd||10, cer:K.cer!=null?K.cer:HOY.cer, pesos:K.pesos!=null?real(K.pesos):HOY.pesos};
-const sup0=M.superavit?M.superavit.valor:1.5;
-const base={g:3,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1)};
-const ESC={base:['Mercado de hoy',{}],crisis:['Salto del dólar',{dq:40,g:2}],
-  fuerte:['Crecimiento fuerte',{g:5,iusd:Math.max(6,+MKT.usd.toFixed(1)-3)}],sin:['Sin superávit',{pb:0}],
-  barata:['Vuelve a financiarse barato',{iusd:7,rp:2}]};
-let st={...base};
-function proyectar(s,pbOverride){const v=1/(M.vida||5);let fx=d0*P.usd,ce=d0*P.cer,pe=d0*P.pesos;const out=[[anio0,fx+ce+pe,fx,ce,pe]];
-  for(let t=1;t<=N;t++){const w=Math.min(1,t*v);   // parte de la deuda ya renovada a tasa de mercado
-    const i$=(HOY.usd+(s.iusd-HOY.usd)*w)/100, rc=(HOY.cer+(s.rcer-HOY.cer)*w)/100, rp=(HOY.pesos+(s.rp-HOY.pesos)*w)/100;
-    const dq=t===1?s.dq/100:0, g=s.g/100, pb=(pbOverride??s.pb);
-    fx=fx*(1+i$)*(1+dq)/((1+PI/100)*(1+g)); ce=ce*(1+rc)/(1+g); pe=pe*(1+rp)/(1+g);
-    const tot=fx+ce+pe; // el superávit cancela deuda en proporción a cada tipo
-    const k=Math.max(0,(tot-pb)/tot); fx*=k;ce*=k;pe*=k; out.push([anio0+t,fx+ce+pe,fx,ce,pe])}
+// grupos de partida en % del PIB: acreedor × moneda (dólar linked y euros cuentan como moneda extranjera)
+const frac=(m)=>{const s=Object.values(m).reduce((a,b)=>a+b,0);return {fx:((m.usd||0)+(m.eur||0)+(m.dl||0))/s,cer:(m.cer||0)/s,pesos:(m.pesos||0)/s}};
+// los % del PIB del PDF vienen redondeados a un decimal: se reescalan para que sumen el total oficial
+const esc0=A.total[1]/(A.privados[1]+A.elegible[1]+A.multi[1]+A.agencias[1]);
+const fp=frac(MO.privados), fa=frac(MO.agencias), dP=(A.privados[1]+A.elegible[1])*esc0, dM=A.multi[1]*esc0, dA=A.agencias[1]*esc0;
+// parte de títulos y letras que ya venció (y se renovó a tasa de mercado) al final de cada año, según el perfil oficial
+const V=M.vencimientos, B=V.bloques, cap=k=>((B[k]||{}).capital||[]);
+// vencimientos de capital por moneda (miles de millones de US$): en moneda extranjera, sin los organismos (que no se renuevan a tasa de mercado)
+const vPe=V.pesos||[], vFx=(V.fx||[]).map((x,i)=>Math.max(0,x-(cap('ORGANISMOS INTERNACIONALES')[i]||0)-(cap('ORGANISMOS OFICIALES')[i]||0)));
+const pct=(o,k)=>(o[k]||0)/Object.values(o).reduce((a,b)=>a+b,0);
+const stockPe=(A.privados[0]*(pct(MO.privados,'pesos')+pct(MO.privados,'cer'))+A.agencias[0]*(pct(MO.agencias,'pesos')+pct(MO.agencias,'cer')))/1000;
+const stockFx=(A.privados[0]*(1-pct(MO.privados,'pesos')-pct(MO.privados,'cer'))+A.agencias[0]*(1-pct(MO.agencias,'pesos')-pct(MO.agencias,'cer')))/1000;
+const acum=(v,st)=>{const o=[];let a=0;for(let t=0;t<=N;t++){a+=(v[t]||0);o.push(Math.min(1,a/st))}return o};
+const renovPe=acum(vPe,stockPe), renovFx=acum(vFx,stockFx);
+const sup0=M.superavit?M.superavit.valor:1.5, pibPesos=M.superavit?M.superavit.pib_pesos_millones:null;
+const base={g:3,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1),imulti:+HOY.multi.toFixed(1)};
+const ESC={base:['Mercado de hoy',{}],crisis:['Salto del dólar',{dq:40,g:2}],fuerte:['Crecimiento fuerte',{g:5,iusd:Math.max(6,+MKT.usd.toFixed(1)-3)}],
+  sin:['Sin superávit',{pb:0}],barata:['Vuelve a financiarse barato',{iusd:7,rp:2}]};
+let st={...base}, vista='bruta';
+function proyectar(s,pbO){
+  let P={fx:dP*fp.fx,cer:dP*fp.cer,pe:dP*fp.pesos}, Mu=dM, Ag={fx:dA*fa.fx,cer:dA*fa.cer,pe:dA*fa.pesos};
+  const tot=()=>P.fx+P.cer+P.pe+Mu+(vista==='bruta'?Ag.fx+Ag.cer+Ag.pe:0);
+  const out=[[anio0,tot(),P.fx+P.cer+P.pe,Mu,Ag.fx+Ag.cer+Ag.pe]];
+  for(let t=1;t<=N;t++){const w=renovFx[t-1]??1, wp=renovPe[t-1]??1, g=s.g/100, dq=t===1?s.dq/100:0, pb=(pbO??s.pb);
+    const fxF=(i)=>(1+i/100)*(1+dq)/((1+PI/100)*(1+g)), rF=r=>(1+r/100)/(1+g);
+    P.fx*=fxF(HOY.usd+(s.iusd-HOY.usd)*w); P.cer*=rF(HOY.cer+(s.rcer-HOY.cer)*wp); P.pe*=rF(HOY.pesos+(s.rp-HOY.pesos)*wp);
+    Mu*=fxF(s.imulti);                                           // organismos: siguen cobrando su tasa
+    Ag.fx*=fxF(HOY.usd); Ag.cer*=rF(HOY.cer); Ag.pe*=rF(HOY.pesos); // deuda entre organismos del Estado: a la tasa de hoy
+    const pr=P.fx+P.cer+P.pe; if(pr>0){const k=Math.max(0,(pr-pb)/pr);P.fx*=k;P.cer*=k;P.pe*=k}   // el superávit cancela deuda con privados
+    out.push([anio0+t,tot(),P.fx+P.cer+P.pe,Mu,Ag.fx+Ag.cer+Ag.pe])}
   return out}
-function estabiliza(s){let lo=-10,hi=15;for(let n=0;n<50;n++){const m=(lo+hi)/2;const r=proyectar(s,m);if(r[N][1]>d0)lo=m;else hi=m}return (lo+hi)/2}
+function estabiliza(s){const d0=proyectar(s)[0][1];let lo=-10,hi=15;for(let n=0;n<50;n++){const m=(lo+hi)/2;if(proyectar(s,m)[N][1]>d0)lo=m;else hi=m}return (lo+hi)/2}
+const COL={p:'#c8321e',m:'#b45309',a:'#8a8a94'};
 function graf(r){const g=$('ds-graf'),W=Math.max(g.clientWidth,300),H=W<600?240:300,ml=40,mr=12,mt=14,mb=26;
-  const hist=M.historia.map(([e,v])=>{const y=parseInt(e);const tri=/trim/i.test(e)?(/^1/.test(e)?.25:/^2/.test(e)?.5:/^3/.test(e)?.75:1):0;return [ (isNaN(y)?+(e.match(/\d{4}/)||[0])[0]:y)+tri-(tri?1:0)+(tri?0:0),v]}).filter(p=>p[0]>=2004);
-  const pr=r.map(p=>[p[0]+.5,p[1]]);pr[0][0]=hist[hist.length-1][0];
-  const xs=hist.map(p=>p[0]).concat(pr.map(p=>p[0])),ys=hist.map(p=>p[1]).concat(pr.map(p=>p[1]));
-  const x0=Math.min(...xs),x1=Math.max(...xs),y1=Math.max(100,Math.ceil(Math.max(...ys)/20)*20),X=x=>ml+(x-x0)/(x1-x0)*(W-ml-mr),Y=v=>mt+(y1-v)/y1*(H-mt-mb);
-  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Deuda en % del PIB: historia y proyección">`;
+  const hist=vista==='bruta'?M.historia.map(([e,v])=>{const y=+(String(e).match(/\d{4}/)||[0])[0];const q=/^1/.test(e)&&/trim/i.test(e)?.25:/^2/.test(e)&&/trim/i.test(e)?.5:/trim/i.test(e)?.75:0;return [y+(q||1)-(q?0:0),v]}).filter(p=>p[0]>=2004):[];
+  const x00=hist.length?hist[0][0]:anio0-1, pr=r.map(p=>[p[0]+.5,p]);
+  const xs=hist.map(p=>p[0]).concat(pr.map(p=>p[0])),ys=hist.map(p=>p[1]).concat(r.map(p=>p[1]));
+  const x0=Math.min(x00,...xs),x1=Math.max(...xs),y1=Math.max(60,Math.ceil(Math.max(...ys)/20)*20),X=x=>ml+(x-x0)/(x1-x0||1)*(W-ml-mr),Y=v=>mt+(y1-v)/y1*(H-mt-mb);
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Deuda en % del PIB">`;
   for(let v=0;v<=y1;v+=20)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".08"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${v}%</text>`;
-  for(let a=Math.ceil(x0/4)*4;a<=x1;a+=4)s+=`<text x="${X(a)}" y="${H-8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${a}</text>`;
-  s+=`<rect x="${X(pr[0][0])}" y="${mt}" width="${W-mr-X(pr[0][0])}" height="${H-mt-mb}" fill="var(--hover)"/><text x="${X(pr[0][0])+6}" y="${mt+12}" font-size="11" fill="currentColor" opacity=".6">proyección</text>`;
-  s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(d0)}" y2="${Y(d0)}" stroke="currentColor" opacity=".35" stroke-dasharray="3 3"/>`;
-  s+=`<polyline fill="none" stroke="currentColor" opacity=".55" stroke-width="2" points="${hist.map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`;
-  const fin=r[N][1],col=fin>d0+.5?'var(--pierde)':fin<d0-.5?'var(--gana)':'var(--acento)';
-  s+=`<polyline fill="none" stroke="${col}" stroke-width="2.6" points="${pr.map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`;
+  const paso=x1-x0>12?4:1;for(let a=Math.ceil(x0/paso)*paso;a<=x1;a+=paso)s+=`<text x="${X(a)}" y="${H-8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${a}</text>`;
+  if(hist.length){s+=`<rect x="${X(pr[0][0])}" y="${mt}" width="${W-mr-X(pr[0][0])}" height="${H-mt-mb}" fill="var(--hover)"/>`;
+    s+=`<polyline fill="none" stroke="currentColor" opacity=".5" stroke-width="2" points="${hist.map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`}
+  // proyección apilada por acreedor
+  const capas=vista==='bruta'?[[2,COL.p],[3,COL.m],[4,COL.a]]:[[2,COL.p],[3,COL.m]];let base0=r.map(()=>0);
+  for(const [k,c] of capas){const top=r.map((p,i)=>base0[i]+p[k]);
+    s+=`<polygon fill="${c}" opacity=".22" points="${pr.map((p,i)=>X(p[0])+','+Y(top[i])).join(' ')} ${pr.slice().reverse().map((p,i)=>X(p[0])+','+Y(base0[r.length-1-i])).join(' ')}"/>`;base0=top}
+  const fin=r[N][1],d0=r[0][1],col=fin>d0+.5?'var(--pierde)':fin<d0-.5?'var(--gana)':'var(--acento)';
+  s+=`<polyline fill="none" stroke="${col}" stroke-width="2.6" points="${pr.map(p=>X(p[0])+','+Y(p[1][1])).join(' ')}"/>`;
   s+=`<text x="${X(pr[N][0])-4}" y="${Y(fin)-8}" text-anchor="end" font-size="12" font-weight="700" fill="${col}">${nf(fin,0)}%</text>`;
-  g.innerHTML=s+'</svg>'}
-function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.value=st[k];$('ds-'+k+'-o').textContent=(st[k]>0&&k!=='iusd'&&k!=='pb'?'':'')+nf(st[k],1)+'%'}}
-  const r=proyectar(st),fin=r[N][1],est=estabiliza(st),cambio=fin-d0;
-  $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda en ${anio0+N}</small><b class="${cambio>0.5?'sube':cambio<-0.5?'baja':''}">${nf(fin,0)}% del PIB</b><span>hoy ${nf(d0,1)}% (${M.periodo})</span></div>`+
-   `<div class="kpi"><small>Cambio en ${N} años</small><b class="${cambio>0.5?'sube':cambio<-0.5?'baja':''}">${Math.round(cambio)>0?'+':''}${nf(Math.round(cambio)||0,0)} pp</b><span>${cambio>0.5?'la deuda sube':cambio<-0.5?'la deuda baja':'se mantiene'}</span></div>`+
-   `<div class="kpi"><small>Superávit primario que la deja igual</small><b>${nf(est,1)}% del PIB</b><span>por año, contra ${nf(st.pb,1)}% supuesto</span></div>`;
-  $('ds-tabla').innerHTML='<tr><th>Año</th><th class="n">Total</th><th class="n">En dólares</th><th class="n">CER</th><th class="n">Pesos</th></tr>'+r.map(p=>`<tr><td>${p[0]}</td>${p.slice(1).map((v,i)=>`<td class="n">${i?'':'<b>'}${nf(v,1)}%${i?'':'</b>'}</td>`).join('')}</tr>`).join('');
+  g.innerHTML=s+'</svg>';
+  $('ds-ley').innerHTML=`<span><i style="background:${COL.p};opacity:.5"></i>Privados</span><span><i style="background:${COL.m};opacity:.5"></i>Organismos (FMI, BID, Banco Mundial…)</span>`+(vista==='bruta'?`<span><i style="background:${COL.a};opacity:.5"></i>Organismos del propio Estado (BCRA, FGS…)</span><span><i style="background:currentColor;opacity:.5"></i>Historia (deuda bruta)</span>`:'')}
+function vencimientos(){const g=$('ds-venc'),W=Math.max(g.clientWidth,300),H=210,ml=40,mr=8,mt=16,mb=24;
+  const an=V.anios37.slice(0,10),org=an.map((_,i)=>(cap('ORGANISMOS INTERNACIONALES')[i]||0)+(cap('ORGANISMOS OFICIALES')[i]||0));
+  const capas=[[vPe,'#6ea6e6'],[vFx,'#1f5fa8'],[org,COL.m]],tot=an.map((_,i)=>capas.reduce((s,[v])=>s+(v[i]||0),0));
+  const y1=Math.ceil(Math.max(...tot)/20)*20,bw=(W-ml-mr)/an.length*.62,X=i=>ml+(i+.5)*(W-ml-mr)/an.length,Y=v=>mt+(y1-v)/y1*(H-mt-mb);
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Capital que vence por año, por moneda">`;
+  for(let v=0;v<=y1;v+=20)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".08"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${v}</text>`;
+  an.forEach((a,i)=>{let y0=0;capas.forEach(([v,c])=>{const x=v[i]||0;s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});
+    s+=`<text x="${X(i)}" y="${Y(y0)-4}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${nf(y0,0)}</text><text x="${X(i)}" y="${H-7}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${a==='2026'?"2.º sem. '26":a}</text>`});
+  g.innerHTML=s+'</svg>';
+  const k=1,fx=(vFx[k]||0)+(org[k]||0);
+  $('ds-venc-txt').innerHTML=`En ${an[k]} vence capital por <b>US$ ${nf(tot[k],0)} mil millones</b> (${nf(tot[k]/pibUSD*100,1)}% del PIB). <b>En pesos: ${nf(vPe[k]||0,0)}</b> (LECAP, BONCAP, CER; se renuevan en el mercado local). <b>En moneda extranjera: ${nf(fx,0)}</b>, de los cuales ${nf(org[k]||0,0)} son con organismos. Todo está expresado en dólares al tipo de cambio del ${M.periodo}, aunque buena parte se pague en pesos; incluye lo que vence con organismos del propio Estado, que en la práctica se renueva.`}
+function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.value=st[k];$('ds-'+k+'-o').textContent=nf(st[k],1)+'%'}}
+  const r=proyectar(st),d0=r[0][1],fin=r[N][1],est=estabiliza(st),cambio=fin-d0,c=Math.round(cambio);
+  const pesos=v=>pibPesos?` ≈ $ ${nf(v/100*pibPesos/1e6,1)} billones por año`:'';
+  $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, si nada cambia</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${nf(fin,0)}% del PIB</b><span>hoy ${nf(d0,1)}% (${M.periodo})</span></div>`+
+   `<div class="kpi"><small>Cambio en ${N} años</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${c>0?'+':''}${nf(c||0,0)} pp</b><span>${cambio>.5?'la deuda sube':cambio<-.5?'la deuda baja':'se mantiene'}</span></div>`+
+   `<div class="kpi"><small>Superávit primario que la deja igual</small><b>${nf(est,1)}% del PIB</b><span>${pesos(est)}; supuesto ${nf(st.pb,1)}%</span></div>`;
+  $('ds-tabla').innerHTML='<tr><th>Año</th><th class="n">Total</th><th class="n">Privados</th><th class="n">Organismos</th>'+(vista==='bruta'?'<th class="n">Organismos del Estado</th>':'')+'</tr>'+
+    r.map(p=>`<tr><td>${p[0]}</td><td class="n"><b>${nf(p[1],1)}%</b></td><td class="n">${nf(p[2],1)}%</td><td class="n">${nf(p[3],1)}%</td>${vista==='bruta'?`<td class="n">${nf(p[4],1)}%</td>`:''}</tr>`).join('');
   graf(r)}
 const raiz=$('ds');
-raiz.addEventListener('input',e=>{const k=(e.target.id||'').replace('ds-','');if(k in st){st[k]=+e.target.value;raiz.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));todo()}});
+raiz.addEventListener('input',e=>{const k=(e.target.id||'').replace('ds-','');if(k in st){st[k]=+e.target.value;raiz.querySelectorAll('[data-e]').forEach(c=>c.classList.remove('on'));todo()}});
 $('ds-esc').innerHTML='<span>Escenarios:</span>'+Object.entries(ESC).map(([k,[n]])=>`<button type="button" class="chip${k==='base'?' on':''}" data-e="${k}">${n}</button>`).join('');
-raiz.addEventListener('click',e=>{const b=e.target.closest('[data-e]');if(!b)return;st={...base,...ESC[b.dataset.e][1]};raiz.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===b));todo()});
-$('ds-ref').innerHTML=`Tasas que paga hoy la deuda (promedio): dólares ${nf(HOY.usd,1)}% · CER ${nf(HOY.cer,1)}% real · pesos ${nf(HOY.pesos,1)}% real. Lo que pide el mercado hoy: dólares ${nf(MKT.usd,1)}% (${K.usd_fuente||''}) · CER ${nf(MKT.cer,1)}% real · pesos ${nf(MKT.pesos,1)}% real.`;
-let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(todo,150)});todo();
+raiz.addEventListener('click',e=>{const b=e.target.closest('[data-e],[data-v]');if(!b)return;
+  if(b.dataset.e){st={...base,...ESC[b.dataset.e][1]};raiz.querySelectorAll('[data-e]').forEach(c=>c.classList.toggle('on',c===b))}
+  else{vista=b.dataset.v;raiz.querySelectorAll('[data-v]').forEach(c=>c.classList.toggle('on',c===b))}todo()});
+$('ds-ref').innerHTML=`Tasa que paga hoy la deuda (promedio): dólares ${nf(HOY.usd,1)}% · organismos ${nf(HOY.multi,1)}% · CER ${nf(HOY.cer,1)}% real · pesos ${nf(HOY.pesos,1)}% real. Lo que pide hoy el mercado para deuda nueva: dólares ${nf(MKT.usd,1)}% (${K.usd_fuente||''}) · CER ${nf(MKT.cer,1)}% real · pesos ${nf(MKT.pesos,1)}% real. Ya renovado a tasa de mercado (según los vencimientos): en pesos ${nf(renovPe[0]*100,0)}% a fin de ${anio0}, ${nf(renovPe[1]*100,0)}% a fin de ${anio0+1}; en moneda extranjera ${nf(renovFx[0]*100,0)}% y ${nf(renovFx[1]*100,0)}%.`;
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{todo();vencimientos()},150)});todo();vencimientos();
 })()</script>"""
 
 
 def seccion(datos: dict | None) -> str:
     if not datos:
         return ""
-    p = datos["participacion"]
+    a = datos["acreedores"]
     sup = datos.get("superavit")
     rng = lambda k, n, mn, mx, st, ayuda: (f'<label>{n} <output id="ds-{k}-o"></output><input type="range" id="ds-{k}" min="{mn}" max="{mx}" step="{st}">'
                                            f'<small>{ayuda}</small></label>')
+    n1 = lambda v: f"{v:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return f"""<h2 id="sostenibilidad">¿La deuda sube o baja?</h2>
-<p class="lead">Simulador de sostenibilidad de la deuda pública: con tus supuestos, cómo queda la deuda en % del PIB en los próximos 10 años.</p>
+<p class="lead">Con tus supuestos, cómo queda la deuda pública en % del PIB en 10 años si nada más cambia, y cuánto vence cada año.</p>
 <div id="ds">
-<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un escenario o mové crecimiento, superávit primario, tasa y dólar.</span></div><div><i>→</i><span><b>Qué ves</b>La deuda en % del PIB hasta {date.today().year + 10} y qué superávit hace falta para que no suba.</span></div></div>
-<div class="chips" id="ds-esc"></div>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí un escenario o mové crecimiento, superávit, tasa y dólar. Arriba elegís qué deuda mirar.</span></div><div><i>→</i><span><b>Qué ves</b>La deuda hasta {date.today().year + 10} por acreedor, qué superávit hace falta para que no suba y cuánto vence por año.</span></div></div>
+<div class="fila"><span>Deuda:</span><div class="chips"><button type="button" class="chip on" data-v="bruta">Bruta (la oficial, {n1(a["total"][1])}% del PIB)</button><button type="button" class="chip" data-v="neta">Con privados y organismos ({n1(a["privados"][1] + a["elegible"][1] + a["multi"][1])}%, sin la deuda entre organismos del Estado)</button></div></div>
+<div class="chips" id="ds-esc" style="margin:0 0 12px"></div>
 <div class="ctr">
 {rng("g", "Crecimiento real por año", -4, 7, .5, "del PIB")}
-{rng("pb", "Superávit primario por año", -3, 5, .1, f"en % del PIB; hoy {sup['valor']:.1f}% (12 meses a {sup['hasta']})".replace(".", ",") if sup else "en % del PIB")}
-{rng("iusd", "Tasa en dólares para la deuda nueva", 3, 20, .5, "la que pide el mercado; la deuda vieja va renovándose a esta tasa")}
+{rng("pb", "Superávit primario por año", -3, 5, .1, (f"en % del PIB; hoy {sup['valor']:.1f}% (12 meses a {sup['hasta']})".replace(".", ",") if sup else "en % del PIB"))}
+{rng("iusd", "Tasa en dólares para la deuda nueva con privados", 3, 20, .5, "la deuda que vence con privados se renueva a esta tasa")}
 {rng("dq", "Suba del dólar real el primer año", -20, 60, 5, "devaluación por encima de la inflación (tipo de cambio real)")}
 </div>
 <details class="mas"><summary>Más supuestos</summary><div class="ctr" style="margin-top:8px">
+{rng("imulti", "Tasa de los organismos (FMI, BID, Banco Mundial)", 2, 10, .25, "no dependen del riesgo país")}
 {rng("rp", "Tasa real en pesos (deuda nueva)", -5, 10, .5, "por encima de la inflación")}
 {rng("rcer", "Tasa real de la deuda CER nueva", -2, 10, .5, "lo que rinden hoy los bonos CER")}
 </div></details>
 <div class="kpis" id="ds-kpis"></div>
+<div class="ley" id="ds-ley"></div>
 <div id="ds-graf"></div>
 <p class="ds-ref" id="ds-ref"></p>
-<details class="detalle"><summary>Año por año, por tipo de deuda</summary><div class="tabla"><table id="ds-tabla"></table></div></details>
-<p class="mut">Datos de partida: Secretaría de Finanzas, deuda bruta de la Administración Central ({datos["fuente"]}): {datos["historia"][-1][1]:.1f}% del PIB, {p["usd"] * 100:.0f}% en moneda extranjera,
-{p["cer"] * 100:.0f}% ajustable por CER y {p["pesos"] * 100:.0f}% en pesos; vida promedio {datos["vida"]:.1f} años. Superávit primario: Sector Público Nacional, base caja (IMIG, datos.gob.ar), contra el PIB nominal del INDEC llevado al mismo período con la inflación.
-Cada año, por tipo de deuda: d' = d × (1 + tasa) / (1 + crecimiento), y en la deuda en moneda extranjera además × (1 + suba del dólar real) / (1 + inflación de EE.UU., 2,5%); después se resta el superávit primario.
-La tasa de cada tipo pasa de la que paga hoy (promedio, tabla A.1.5) a la de mercado al ritmo en que vence la deuda (1 / vida promedio por año): la deuda vieja es barata, la nueva se paga a precio de hoy.
-Tasa de mercado: en dólares, riesgo país + Treasury a 10 años (lo que le costaría al país emitir hoy); en pesos y CER, la mediana de las TIR de la página (en pesos, menos la inflación que descuenta el mercado). Simplificaciones: es la deuda bruta (incluye la que está en manos del BCRA y otros organismos públicos),
-no hay otras fuentes de deuda (deuda con proveedores, préstamos a provincias) y la suba del dólar real se supone solo el primer año.</p>
+<details class="detalle"><summary>Año por año, por acreedor</summary><div class="tabla"><table id="ds-tabla"></table></div></details>
+<h3>Cuánto vence cada año, y en qué moneda</h3>
+<p class="ds-ref" id="ds-venc-txt"></p>
+<div class="ley"><span><i style="background:#6ea6e6"></i>En pesos (incluye CER y dólar linked)</span><span><i style="background:#1f5fa8"></i>En moneda extranjera (bonos y otros)</span><span><i style="background:#b45309"></i>En moneda extranjera con organismos (FMI, BID, Banco Mundial…)</span><span>· capital, miles de millones de US$ al tipo de cambio del {datos["periodo"]}</span></div>
+<div id="ds-venc"></div>
+<p class="mut">Fuentes: Secretaría de Finanzas, deuda bruta de la Administración Central ({datos["fuente"]}: historia en % del PIB, tasas promedio y perfil de vencimientos) y su presentación trimestral ({datos.get("fuente_pdf", "")}:
+deuda por acreedor y moneda). Superávit primario: Sector Público Nacional, base caja (IMIG, datos.gob.ar) contra el PIB nominal del INDEC llevado al mismo período con la inflación.
+Cada año, por grupo: d' = d × (1 + tasa) / (1 + crecimiento); en moneda extranjera además × (1 + suba del dólar real) / (1 + inflación de EE.UU., 2,5%). El superávit primario cancela deuda con privados.
+Montos: la Secretaría de Finanzas expresa toda la deuda en dólares, también la que está en pesos (al tipo de cambio de fin de período). Tasas: la deuda con privados pasa de la tasa que paga hoy a la de mercado a medida que vence, por separado en pesos y en moneda extranjera (perfil oficial de vencimientos, A.3.7); los organismos (FMI, BID, Banco Mundial y bilaterales) siguen cobrando su tasa;
+la deuda con organismos del propio Estado (BCRA, FGS, Banco Nación) se renueva a la tasa que paga hoy. Tasa de mercado en dólares: riesgo país + Treasury a 10 años; en pesos y CER, la mediana de las TIR de la página
+(en pesos, menos la inflación que descuenta el mercado a 3 meses, anualizada: es solo una referencia para 10 años). Dólar linked y euros se tratan como moneda extranjera.
+Simplificaciones: crecimiento constante; la suba del dólar real, solo el primer año; la tasa no reacciona a la deuda (un riesgo país que sube si sube la deuda haría todo más no lineal);
+no hay deuda que aparezca por fuera del déficit (reconocimientos, valuación, letras al BCRA), que en Argentina fue importante. El 154% de 2023 es por medir la deuda en dólares al tipo de cambio de fin de año, justo después de la devaluación.</p>
 </div>
 <script type="application/json" id="ds-datos">{json.dumps(datos, ensure_ascii=False)}</script>{SCRIPT}"""
 
@@ -268,4 +391,6 @@ no hay otras fuentes de deuda (deuda con proveedores, préstamos a provincias) y
 if __name__ == "__main__":
     import sys
     sys.stdout.reconfigure(encoding="utf-8")
-    print(json.dumps(exportar(None), ensure_ascii=False, indent=1)[:1500])
+    b = exportar(None)
+    print({k: v for k, v in b.items() if k not in ("historia", "vencimientos")})
+    print({k: {kk: [round(x, 1) for x in vv[:5]] for kk, vv in v.items()} for k, v in b["vencimientos"]["bloques"].items()})
