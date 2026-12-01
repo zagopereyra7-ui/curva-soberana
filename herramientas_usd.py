@@ -45,6 +45,13 @@ ESTILOS = """
 #hu .chip{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px}
 #hu .chip.b{background:rgba(47,138,78,.13);color:var(--gana)}#hu .chip.c{background:rgba(200,50,30,.12);color:var(--pierde)}
 #hu .ley{font-size:12px;color:var(--mut)}
+#hu .seg-hu{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;font-size:13.5px}
+#hu .seg-hu span{color:var(--mut);margin-right:4px}
+#hu .seg-hu button{font:inherit;font-size:13.5px;border:1px solid var(--line);background:var(--card);color:var(--mut);padding:6px 12px;border-radius:999px;cursor:pointer}
+#hu .seg-hu button.on{border-color:var(--acento);color:var(--acento);font-weight:600;background:var(--hover)}
+#hu .leyenda{font-size:12.5px;color:var(--mut);margin:-4px 0 10px}
+#re-out .br{grid-template-columns:62px 1fr 210px}#re-out .br span{white-space:nowrap}
+@media (max-width:600px){#re-out .br{grid-template-columns:50px 1fr 132px;font-size:11px}#re-out .br span{white-space:normal}}
 """
 
 SCRIPT = r"""<script>(()=>{
@@ -66,28 +73,39 @@ function bonoNuevo(K,c,t0){const n=Math.max(1,Math.round(c.plazo*2)),g=Math.min(
   for(let i=1;i<=n;i++){const a=i>g?K/cu:0;o.push([sumaMeses(t0,6*i),v*c.cup/200+a]);v-=a}return o}
 function reestructura(){const fdef=fd(document.getElementById('re-f').value||'2028-01-09'),c={quita:val('re-q'),cup:val('re-c'),gracia:val('re-g'),plazo:val('re-p')},ys=val('re-y')/100,ny=document.getElementById('re-ny').value;
   ['re-q','re-c','re-g','re-p','re-y'].forEach(i=>document.getElementById(i+'-o').textContent=nf(val(i),i==='re-g'||i==='re-p'?0:1));
+  const modo=(document.querySelector('#re-modo button.on')||{}).dataset?.m||'vendo',ff=t=>iso(t).split('-').reverse().join('/');
   const R=B.map(b=>{let antes=[],res=0;for(const [f,i,am] of b.flujos){const t=fd(f);if(t<fdef)antes.push([t,i+am]);else res+=am}
     const quita=b.ley==='NY'?(ny==='igual'?c.quita:ny==='menos'?c.quita/2:0):c.quita;
     const paga=b.ley==='NY'&&ny==='paga';let nuevo=[];
     if(paga)nuevo=b.flujos.filter(([f])=>fd(f)>=fdef).map(([f,i,am])=>[fd(f),i+am]);else if(res>0)nuevo=bonoNuevo(res*(1-quita/100),c,fdef);
     const t0=an(fdef),vNuevo=nuevo.reduce((s,[t,m])=>s+m/Math.pow(1+ys,Math.max(0,an(t)-t0)),0),cash=antes.reduce((s,[,m])=>s+m,0);
-    return {b,cash,vNuevo,tot:(cash+vNuevo)/b.precio-1,tirC:tir(antes.concat(nuevo),b.precio),res,ninguno:res<=0}}).sort((a,b)=>b.tot-a.tot);
-  const ext=Math.max(.05,...R.map(x=>Math.abs(x.tot)));
-  const mejor=R[0],peor=R[R.length-1];
-  document.getElementById('re-out').innerHTML=`<p class="clave">Con este canje, el mejor parado es <b>${mejor.b.id}</b> (${pc(mejor.tot,0)} contra su precio de hoy) y el más expuesto, <b>${peor.b.id}</b> (${pc(peor.tot,0)}). `+
-    `${R.filter(x=>x.tot<0).length} de ${R.length} bonos pierden.</p>`+barras(R.map(x=>[x.b.id,x.b.ley,x.tot,pc(x.tot,0)]),ext)+
-    `<details class="detalle"><summary>Tabla</summary><div class="tabla"><table><tr><th>Bono</th><th>Ley</th><th class="n">Precio hoy</th><th class="n">Cobrás antes</th><th class="n">Bono nuevo vale</th><th class="n">Total vs precio</th><th class="n">TIR si te quedás el canje</th></tr>`+
-    R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n">${nf(x.cash,1)}</td><td class="n">${x.ninguno?'vence antes':nf(x.vNuevo,1)}</td><td class="n ${x.tot>=0?'pos':'neg'}"><b>${pc(x.tot)}</b></td><td class="n">${pc(x.tirC)}</td></tr>`).join('')+'</table></div></details>'}
+    // vendo: cobro hasta el canje y ese día vendo el bono nuevo a su valor de mercado; quedo: cobro todos los pagos del bono nuevo
+    const F=modo==='vendo'?(nuevo.length?antes.concat([[fdef,vNuevo]]):antes):antes.concat(nuevo);
+    const fin=new Date(Math.max(...F.map(([t])=>+t))),tot=F.reduce((s,[,m])=>s+m,0)/b.precio-1;
+    return {b,cash,vNuevo,tot,anual:tir(F,b.precio),fin,ninguno:res<=0}}).sort((a,b)=>b.anual-a.anual);
+  const ext=Math.max(.05,...R.map(x=>Math.abs(x.anual)));
+  const mejor=R[0],peor=R[R.length-1],txt=x=>`${pc(x.tot,0)} total · ${pc(x.anual)} anual`;
+  const cuando=modo==='vendo'?`si vendés el bono nuevo el día del canje (${ff(fdef)})`:'si te quedás el bono nuevo hasta que vence';
+  document.getElementById('re-out').innerHTML=`<p class="clave">${cuando[0].toUpperCase()+cuando.slice(1)}: el mejor es <b>${mejor.b.id}</b> (${txt(mejor)}) y el peor, <b>${peor.b.id}</b> (${txt(peor)}). `+
+    `${R.filter(x=>x.tot<0).length} de ${R.length} bonos pierden.</p>`+
+    `<p class="leyenda"><b>Total</b>: cuánto más (o menos) tenés en dólares al final contra lo que pusiste hoy. <b>Anual</b>: esa misma ganancia por año. La barra es la anual.</p>`+
+    barras(R.map(x=>[x.b.id,x.b.ley,x.anual,txt(x)]),ext)+
+    `<details class="detalle"><summary>Tabla</summary><div class="tabla"><table><tr><th>Bono</th><th>Ley</th><th class="n">Precio hoy</th><th class="n">Cobrás antes del canje</th><th class="n">Bono nuevo vale al canje</th><th class="n">Hasta</th><th class="n">Total</th><th class="n">Anual</th></tr>`+
+    R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n">${nf(x.cash,1)}</td><td class="n">${x.ninguno?'vence antes':nf(x.vNuevo,1)}</td><td class="n">${ff(x.fin)}</td><td class="n ${x.tot>=0?'pos':'neg'}"><b>${pc(x.tot)}</b></td><td class="n ${x.anual>=0?'pos':'neg'}">${pc(x.anual)}</td></tr>`).join('')+'</table></div></details>'}
 
 // ---------- 2. Riesgo país objetivo ----------
 function objetivo(){const rp=val('ro-rp'),fo=fd(document.getElementById('ro-f').value),d=(rp-(M.embi||rp))/1e4;
   document.getElementById('ro-rp-o').textContent=nf(rp,0)+' pb';
   const ret=(b,dd)=>{let cash=0,pv=0;const y=b.tir/100+dd;for(const [f,i,am] of b.flujos){const t=fd(f);if(t<=fo)cash+=i+am;else pv+=(i+am)/Math.pow(1+y,(t-fo)/DIA/365)}return (cash+pv)/b.precio-1};
-  const R=B.filter(b=>fd(b.vto)>T0).map(b=>{const r=ret(b,d);let lo=-.2,hi=1;if(ret(b,hi)>0)hi=NaN;else for(let n=0;n<60;n++){const m=(lo+hi)/2;if(ret(b,m)>0)lo=m;else hi=m}
+  // Los que vencen antes de la fecha no dependen del riesgo país de ese día: van aparte (si no, encabezan el ranking con lo que rinden si pagan)
+  const antes=B.filter(b=>fd(b.vto)>T0&&fd(b.vto)<=fo).map(b=>({b,r:ret(b,0)}));
+  const R=B.filter(b=>fd(b.vto)>fo).map(b=>{const r=ret(b,d);let lo=-.2,hi=1;if(ret(b,hi)>0)hi=NaN;else for(let n=0;n<60;n++){const m=(lo+hi)/2;if(ret(b,m)>0)lo=m;else hi=m}
     return {b,r,anual:Math.pow(1+r,1/Math.max(an(fo),.05))-1,be:isNaN(hi)?null:(M.embi||0)+hi*1e4}}).sort((a,b)=>b.r-a.r);
   const ext=Math.max(.05,...R.map(x=>Math.abs(x.r)));
+  if(!R.length){document.getElementById('ro-out').innerHTML='<p class="clave">Todos los bonos vencen antes de esa fecha: elegí una más cercana.</p>';return}
   document.getElementById('ro-out').innerHTML=`<p class="clave">Si el riesgo país está en <b>${nf(rp,0)} pb</b> el ${iso(fo).split('-').reverse().join('/')} (hoy ${nf(M.embi||0,0)}), el que más gana es <b>${R[0].b.id}</b> (${pc(R[0].r)}) y el que menos, <b>${R[R.length-1].b.id}</b> (${pc(R[R.length-1].r)}).</p>`+
     barras(R.map(x=>[x.b.id,x.b.ley,x.r,pc(x.r)]),ext)+
+    (antes.length?`<p class="leyenda">Vencen antes del ${iso(fo).split('-').reverse().join('/')} y no dependen del riesgo país de ese día: ${antes.map(x=>`<b>${x.b.id}</b> (${pc(x.r)} si paga todo)`).join(', ')}. Con un riesgo país así de alto, que paguen es justamente lo dudoso.</p>`:'')+
     `<details class="detalle"><summary>Tabla, con el riesgo país máximo para no perder</summary><div class="tabla"><table><tr><th>Bono</th><th>Ley</th><th class="n">Precio hoy (MEP)</th><th class="n">Retorno</th><th class="n">Anual</th><th class="n">No perdés si el riesgo país queda debajo de</th></tr>`+
     R.map(x=>`<tr><td><b>${x.b.id}</b></td><td>${leyTxt(x.b.ley)}</td><td class="n">${nf(x.b.precio,2)}</td><td class="n ${x.r>=0?'pos':'neg'}"><b>${pc(x.r)}</b></td><td class="n">${pc(x.anual)}</td><td class="n">${x.be==null?'gana siempre':nf(x.be,0)+' pb'}</td></tr>`).join('')+'</table></div></details>'}
 
@@ -114,6 +132,7 @@ raiz.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{raiz.querySelect
 const fdef=(B.filter(b=>b.ley==='NY').flatMap(b=>b.flujos.map(([f])=>f)).filter(f=>fd(f)>fd(M.cambio)).sort()[0])||'2028-01-09';  // primer pago de los Globales después del cambio de gobierno
 document.getElementById('re-f').value=fdef;
 const un=new Date(T0);un.setFullYear(un.getFullYear()+1);document.getElementById('ro-f').value=iso(un);document.getElementById('ro-f').min=M.hoy;
+raiz.querySelectorAll('#re-modo button').forEach(b=>b.onclick=()=>{raiz.querySelectorAll('#re-modo button').forEach(x=>x.classList.toggle('on',x===b));reestructura()});
 raiz.addEventListener('input',e=>{const id=e.target.id||'';if(id.startsWith('re-'))reestructura();else if(id.startsWith('ro-'))objetivo();else if(id.startsWith('bc-'))barato()});
 raiz.addEventListener('change',e=>{const id=e.target.id||'';if(id.startsWith('re-'))reestructura();else if(id.startsWith('ro-'))objetivo()});
 reestructura();objetivo();barato();
@@ -129,11 +148,12 @@ def seccion(datos: dict) -> str:
 <p class="lead">Elegí una pregunta, mové los controles y mirá cómo queda toda la curva.</p>
 <div class="tabs" role="tablist"><button type="button" class="on" data-p="hu-re">…hay reestructuración</button><button type="button" data-p="hu-ro">…el riesgo país va a X</button><button type="button" data-p="hu-bc">…yo creo otra probabilidad de default</button></div>
 <div class="panel" id="hu-re">
-<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí cuándo deja de pagar y las condiciones del canje (quita, cupón, plazo).</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto gana o pierde cada bono contra su precio de hoy. Verde gana, rojo pierde.</span></div></div>
+<div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Elegí cuándo deja de pagar y las condiciones del canje (quita, cupón, plazo).</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto gana o pierde cada bono en dólares, en total y por año, según vendas el bono nuevo el día del canje o te lo quedes.</span></div></div>
 <div class="ctr"><label>Deja de pagar desde<input type="date" id="re-f"></label>
 {rng("re-q", 0, 70, 1, 30, "Quita de capital (%)")}{rng("re-c", 0, 10, .25, 3, "Cupón del bono nuevo (%)")}
 {rng("re-g", 0, 8, 1, 3, "Años sin amortizar")}{rng("re-p", 3, 30, 1, 12, "Plazo del bono nuevo (años)")}{rng("re-y", 6, 25, .5, 12, "Rendimiento de salida (%)")}
 <label>Ley Nueva York<select id="re-ny"><option value="igual">Mismo canje</option><option value="menos">Mitad de quita</option><option value="paga">Queda afuera (cobra todo)</option></select></label></div>
+<div class="seg-hu" id="re-modo" role="group" aria-label="Qué hacés con el bono nuevo"><span>El bono que te dan en el canje:</span><button type="button" data-m="vendo" class="on">Lo vendo ese día</button><button type="button" data-m="quedo">Me lo quedo hasta que vence</button></div>
 <div id="re-out"></div>
 </div>
 <div class="panel" id="hu-ro" hidden>
