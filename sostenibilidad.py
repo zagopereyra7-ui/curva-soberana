@@ -254,6 +254,9 @@ ESTILOS = """
 #ds details.mas{margin:-4px 0 12px}#ds details.mas summary{cursor:pointer;font-size:13px;color:var(--acento)}
 #ds-graf svg,#ds-venc svg{display:block;width:100%}
 #ds .ds-ref{font-size:12.5px;color:var(--mut);margin:6px 0 10px}
+#ds .ab-ctl{border:1px solid var(--line);border-radius:12px;padding:12px 14px 2px;margin:0 0 12px}
+#ds .ab-que{font-size:13.5px;line-height:1.55;margin:0 0 10px}
+#ds-rg svg{display:block;width:100%}
 #ds .ds-alerta{font-size:13.5px;line-height:1.5;border-left:3px solid var(--pierde);background:var(--hover);padding:10px 14px;border-radius:8px;margin:0 0 12px}
 #ds h3{font-size:16px;margin:22px 0 4px}
 #ds .ley{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mut);margin:4px 0 6px}#ds .ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
@@ -282,7 +285,7 @@ const acum=(v,st)=>{const o=[];let a=0;for(let t=0;t<=N;t++){a+=(v[t]||0);o.push
 const renovPe=acum(vPe,stockPe), renovFx=acum(vFx,stockFx);
 const sup0=M.superavit?M.superavit.valor:1.5, pibPesos=M.superavit?M.superavit.pib_pesos_millones:null;
 const G_HIST=2.2;   // crecimiento real promedio 2004-2025 (EMAE)
-const base={g:G_HIST,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1),imulti:+HOY.multi.toFixed(1),beta:5,umbral:55,ps:0};
+const base={g:G_HIST,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1),imulti:+HOY.multi.toFixed(1),beta:5,umbral:55,ps:0,sorp:0};
 const ESC={base:['Mercado de hoy',{}],crisis:['Salto del dólar',{dq:40,g:2}],fuerte:['Crecimiento fuerte',{g:5,iusd:Math.max(6,+MKT.usd.toFixed(1)-3)}],
   sin:['Sin superávit',{pb:0}],barata:['Vuelve a financiarse barato',{iusd:7,rp:2}],parada:['Parada súbita (2 años sin financiamiento en dólares)',{ps:2,dq:40}]};
 let st={...base}, vista='bruta', abanico=false;
@@ -297,14 +300,21 @@ function proyectar(s,pbO,sh){
     // el riesgo país sube beta pb por cada punto de deuda (con privados y organismos) por encima de la de hoy (+4 pp si hubo parada súbita)
     const extra=s.beta*(mercado()-m0)/100+(e?e.sp:0)+(s.ps>0?4:0);
     const fxF=(i)=>(1+i/100)*(1+dq)/((1+PI/100)*(1+g)), rF=r=>(1+r/100)/(1+g);
+    if(t===1&&s.sorp>0){P.pe/=1+s.sorp/100;Ag.pe/=1+s.sorp/100}
+    const antes={pfx:P.fx,pcer:P.cer,ppe:P.pe,mu:Mu,afx:Ag.fx,acer:Ag.cer,ape:Ag.pe};
     P.fx*=fxF(HOY.usd+(s.iusd+extra-HOY.usd)*w);
-    const erp=e?e.rp:0;   // sacudón a la tasa real en pesos (afecta la deuda en pesos y CER que se renueva)
+    // sorpresa de inflación el primer año: licúa la deuda en pesos sin ajuste; después el mercado pide más tasa en pesos
+    const erp=(e?e.rp:0)+(s.sorp>0?Math.min(5,s.sorp/10):0);
     P.cer*=rF(HOY.cer+(s.rcer+erp-HOY.cer)*wp); P.pe*=rF(HOY.pesos+(s.rp+erp-HOY.pesos)*wp);
     Mu*=fxF(s.imulti);                                           // organismos: siguen cobrando su tasa
     Ag.fx*=fxF(HOY.usd); Ag.cer*=rF(HOY.cer); Ag.pe*=rF(HOY.pesos); // deuda entre organismos del Estado: a la tasa de hoy
     if(parada){const mov=P.fx*Math.min(1,(vFx[t-1]||0)/stockFx);P.fx-=mov;Ag.fx+=mov}  // lo que vence en dólares con privados se paga con dólares del BCRA (letras intransferibles)
+    // tasa real efectiva del año (incluye el efecto del dólar sobre la deuda en moneda extranjera): (1+r)/(1+g) = deuda después / antes
+    const sumA=antes.pfx+antes.pcer+antes.ppe+antes.mu+(vista==='bruta'?antes.afx+antes.acer+antes.ape:0);
+    const sumD=P.fx+P.cer+P.pe+Mu+(vista==='bruta'?Ag.fx+Ag.cer+Ag.pe:0);
+    const rEf=sumA>0?(sumD/sumA*(1+g)-1)*100:0;
     const pr=P.fx+P.cer+P.pe; if(pr>0){const k=Math.max(0,(pr-pb)/pr);P.fx*=k;P.cer*=k;P.pe*=k}   // el superávit cancela deuda con privados
-    out.push([anio0+t,tot(),P.fx+P.cer+P.pe,Mu,Ag.fx+Ag.cer+Ag.pe])}
+    out.push([anio0+t,tot(),P.fx+P.cer+P.pe,Mu,Ag.fx+Ag.cer+Ag.pe,rEf,g*100])}
   return out}
 function estabiliza(s){const d0=proyectar(s)[0][1];let lo=-10,hi=15;for(let n=0;n<50;n++){const m=(lo+hi)/2;if(proyectar(s,m)[N][1]>d0)lo=m;else hi=m}return (lo+hi)/2}
 const COL={p:'#c8321e',m:'#b45309',a:'#8a8a94'};
@@ -314,21 +324,25 @@ const COL={p:'#c8321e',m:'#b45309',a:'#8a8a94'};
 const SD={g:5,dq:18,sp:3,rp:3,pb:1}, RHO_Q=.7, RHO_R=.6, CAMINOS=500;   // RHO_Q: el dólar real corrige ~la mitad del desvío en 2 años
 function azar(seed){let a=seed>>>0;return ()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296}}
 function normal(r){let u=0;while(!u)u=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*r())}
-let SACU=null;
-function sacudones(){if(SACU)return SACU;const r=azar(20261201);SACU=[];
-  for(let c=0;c<CAMINOS;c++){const path=[];let sp=0,rp=0,q=0;
-    for(let t=0;t<N;t++){const z=normal(r),k=Math.SQRT1_2;
-      sp=RHO_R*sp+SD.sp*(k*z+k*normal(r));
-      rp=RHO_R*rp+SD.rp*(k*z+k*normal(r));
-      const q1=RHO_Q*q+SD.dq*(k*z+k*normal(r)), dq=(1+q1/100)/(1+q/100)*100-100; q=q1;   // nivel del dólar real (desvío %) que vuelve a su promedio
-      path.push({g:SD.g*(-k*z+k*normal(r)),dq,sp,rp,pb:SD.pb*(-k*z+k*normal(r))})}
-    SACU.push(path)}return SACU}
+// números al azar fijos (semilla): los controles cambian cómo se combinan, no el azar
+let CRUDO=null;
+function crudos(){if(CRUDO)return CRUDO;const r=azar(20261201);CRUDO=[];
+  for(let c=0;c<CAMINOS;c++){const p=[];for(let t=0;t<N;t++)p.push([normal(r),normal(r),normal(r),normal(r),normal(r),normal(r)]);CRUDO.push(p)}return CRUDO}
+// AB: lo que elige el usuario. turb = tamaño de los sacudones (1 = como 2004-2025); junt = cuánto vienen juntos los años malos
+const AB={turb:1,junt:.5,on:{g:1,dq:1,sp:1,rp:1,pb:1},ej:0,verEj:false};
+function sacudones(){const a=Math.sqrt(AB.junt),b=Math.sqrt(1-AB.junt),m=AB.turb,o=AB.on;
+  return crudos().map(path=>{let sp=0,rp=0,q=0;return path.map(([z,e1,e2,e3,e4,e5])=>{
+    sp=RHO_R*sp+SD.sp*m*o.sp*(a*z+b*e1);
+    rp=RHO_R*rp+SD.rp*m*o.rp*(a*z+b*e2);
+    const q1=RHO_Q*q+SD.dq*m*o.dq*(a*z+b*e3), dq=(1+q1/100)/(1+q/100)*100-100; q=q1;   // dólar real que vuelve a su promedio
+    return {g:SD.g*m*o.g*(-a*z+b*e4),dq,sp,rp,pb:SD.pb*m*o.pb*(-a*z+b*e5)}})})}
 const r5=x=>{const v=Math.round(x*20)*5;return v===0&&x>0?'menos de 5':String(v)};
 function percentiles(s){const tr=[],cruza=[];for(const sh of sacudones()){const r=proyectar(s,null,sh);tr.push(r.map(p=>p[1]));cruza.push(r.some(p=>p[2]+p[3]>s.umbral))}
+  const ejemplos=[0,1,2].map(k=>{const i=(AB.ej*3+k)*37%CAMINOS;return {serie:tr[i],cruza:cruza[i],n:i+1}});
   const q=(arr,x)=>{const a=arr.slice().sort((u,v)=>u-v);return a[Math.min(a.length-1,Math.floor(x*a.length))]};
   const out=[];for(let t=0;t<=N;t++){const col=tr.map(c=>c[t]);out.push([q(col,.1),q(col,.25),q(col,.5),q(col,.75),q(col,.9)])}
   const fin=tr.map(c=>c[N]),d0=tr[0][0];
-  return {bandas:out,pSube:fin.filter(v=>v>d0).length/fin.length,pUmbral:cruza.filter(Boolean).length/cruza.length}}
+  return {bandas:out,ejemplos,pSube:fin.filter(v=>v>d0).length/fin.length,pUmbral:cruza.filter(Boolean).length/cruza.length}}
 function graf(r,ab){const g=$('ds-graf'),W=Math.max(g.clientWidth,300),H=W<600?240:300,ml=40,mr=12,mt=14,mb=26;
   const hist=vista==='bruta'?M.historia.map(([e,v])=>{const y=+(String(e).match(/\d{4}/)||[0])[0];const q=/^1/.test(e)&&/trim/i.test(e)?.25:/^2/.test(e)&&/trim/i.test(e)?.5:/trim/i.test(e)?.75:0;return [y+q,v]}).filter(p=>p[0]>=2004):[];
   const x00=hist.length?hist[0][0]:anio0-1, pr=r.map(p=>[p[0]+.5,p]);
@@ -342,9 +356,12 @@ function graf(r,ab){const g=$('ds-graf'),W=Math.max(g.clientWidth,300),H=W<600?2
   if(ab){const banda=(lo,hi,op)=>`<polygon fill="var(--acento)" opacity="${op}" points="${pr.map((p,i)=>X(p[0])+','+Y(Math.min(y1,ab.bandas[i][hi]))).join(' ')} ${pr.slice().reverse().map((p,i)=>X(p[0])+','+Y(ab.bandas[r.length-1-i][lo])).join(' ')}"/>`;
     s+=banda(0,4,.14)+banda(1,3,.22);
     s+=`<polyline fill="none" stroke="var(--acento)" stroke-width="2.4" points="${pr.map((p,i)=>X(p[0])+','+Y(ab.bandas[i][2])).join(' ')}"/>`;
+    if(AB.verEj)ab.ejemplos.forEach((e,k)=>{const c=['#c8321e','#2f8a4e','#7b3fa0'][k];
+      s+=`<polyline fill="none" stroke="${c}" stroke-width="1.6" stroke-dasharray="4 3" points="${pr.map((p,i)=>X(p[0])+','+Y(Math.min(y1,e.serie[i]))).join(' ')}"/>`;
+      s+=`<text x="${X(pr[N][0])+2}" y="${Y(Math.min(y1,e.serie[N]))+4}" font-size="10.5" fill="${c}">#${e.n}</text>`});
     s+=`<text x="${X(pr[N][0])-4}" y="${Y(ab.bandas[N][2])-8}" text-anchor="end" font-size="12" font-weight="700" fill="var(--acento)">${nf(ab.bandas[N][2],0)}%</text>`;
     g.innerHTML=s+'</svg>';
-    $('ds-ley').innerHTML=`<span><i style="background:var(--acento);opacity:.45"></i>La mitad de los caminos</span><span><i style="background:var(--acento);opacity:.2"></i>8 de cada 10 caminos</span><span><i style="background:var(--acento)"></i>Camino del medio</span>`+(hist.length?`<span><i style="background:currentColor;opacity:.5"></i>Historia (deuda bruta)</span>`:'');return}
+    $('ds-ley').innerHTML=`<span><i style="background:var(--acento);opacity:.45"></i>La mitad de los caminos</span><span><i style="background:var(--acento);opacity:.2"></i>8 de cada 10 caminos</span><span><i style="background:var(--acento)"></i>Camino del medio</span>`+(AB.verEj?`<span>· punteadas: 3 de las 500 historias (#${ab.ejemplos.map(e=>e.n).join(', #')})</span>`:'')+(hist.length?`<span><i style="background:currentColor;opacity:.5"></i>Historia (deuda bruta)</span>`:'');return}
   // proyección apilada por acreedor
   const capas=vista==='bruta'?[[2,COL.p],[3,COL.m],[4,COL.a]]:[[2,COL.p],[3,COL.m]];let base0=r.map(()=>0);
   for(const [k,c] of capas){const top=r.map((p,i)=>base0[i]+p[k]);
@@ -365,8 +382,9 @@ function vencimientos(){const g=$('ds-venc'),W=Math.max(g.clientWidth,300),H=210
   g.innerHTML=s+'</svg>';
   const k=1,fx=(vFx[k]||0)+(org[k]||0);
   $('ds-venc-txt').innerHTML=`En ${an[k]} vence capital por <b>US$ ${nf(tot[k],0)} mil millones</b> (${nf(tot[k]/pibUSD*100,1)}% del PIB). <b>En pesos: ${nf(vPe[k]||0,0)}</b> (LECAP, BONCAP, CER; se renuevan en el mercado local). <b>En moneda extranjera: ${nf(fx,0)}</b>, de los cuales ${nf(org[k]||0,0)} son con organismos. Todo está expresado en dólares al tipo de cambio del ${M.periodo}, aunque buena parte se pague en pesos; incluye lo que vence con organismos del propio Estado, que en la práctica se renueva.`}
-function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.value=st[k];$('ds-'+k+'-o').textContent=k==='beta'?nf(st[k],0)+' pb':k==='ps'?(st[k]?st[k]+(st[k]>1?' años':' año'):'no'):k==='umbral'?nf(st[k],0)+'% del PIB':nf(st[k],1)+'%'}}
+function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.value=st[k];$('ds-'+k+'-o').textContent=k==='sorp'?(st[k]?'+'+nf(st[k],0)+'%':'no'):k==='beta'?nf(st[k],0)+' pb':k==='ps'?(st[k]?st[k]+(st[k]>1?' años':' año'):'no'):k==='umbral'?nf(st[k],0)+'% del PIB':nf(st[k],1)+'%'}}
   const r=proyectar(st),d0=r[0][1],fin=r[N][1],est=estabiliza(st),cambio=fin-d0,c=Math.round(cambio);
+  const lic=st.sorp>0?(dP*fp.pesos+(vista==='bruta'?dA*fa.pesos:0))*(1-1/(1+st.sorp/100)):0;
   const cruce=r.find(p=>p[2]+p[3]>st.umbral), zona=cruce?` · <b class="sube">entra en la zona de riesgo (${nf(st.umbral,0)}% con privados y organismos) en ${cruce[0]}</b>`:` · no entra en la zona de riesgo (${nf(st.umbral,0)}%)`;
   // parada súbita: dólares que hay que poner contra las reservas
   if(st.ps>0){const anios=V.anios37.slice(0,st.ps),u=vFx.slice(0,st.ps).reduce((a,b)=>a+(b||0),0),res=M.reservas?M.reservas.valor/1000:null;
@@ -380,17 +398,33 @@ function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.va
     $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, camino del medio</small><b>${nf(b[2],0)}% del PIB</b><span>hoy ${nf(d0,1)}%</span></div>`+
      `<div class="kpi"><small>8 de cada 10 caminos terminan entre</small><b>${nf(b[0],0)}% y ${nf(b[4],0)}%</b><span>del PIB en ${anio0+N}</span></div>`+
      `<div class="kpi"><small>Termina más alta que hoy</small><b class="${ab.pSube>.5?'sube':'baja'}">en ${r5(ab.pSube)} de cada 100 caminos</b><span>la deuda con privados y organismos entra en la zona de riesgo (${nf(st.umbral,0)}%) en ${r5(ab.pUmbral)} de cada 100</span></div>`}
-  else $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, si nada cambia</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${nf(fin,0)}% del PIB</b><span>hoy ${nf(d0,1)}% (${M.periodo})${zona}</span></div>`+
+  else $('ds-kpis').innerHTML=`<div class="kpi"><small>Deuda ${vista==='bruta'?'bruta':'con privados y organismos'} en ${anio0+N}, si nada cambia</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${nf(fin,0)}% del PIB</b><span>hoy ${nf(d0,1)}% (${M.periodo})${zona}${lic?` · la sorpresa de inflación licúa ${nf(lic,1)} puntos del PIB`:''}</span></div>`+
    `<div class="kpi"><small>Cambio en ${N} años</small><b class="${cambio>.5?'sube':cambio<-.5?'baja':''}">${c>0?'+':''}${nf(c||0,0)} pp</b><span>${cambio>.5?'la deuda sube':cambio<-.5?'la deuda baja':'se mantiene'}</span></div>`+
    `<div class="kpi"><small>Superávit primario que la deja igual</small><b>${nf(est,1)}% del PIB</b><span>${pesos(est)}; supuesto ${nf(st.pb,1)}%</span></div>`;
   $('ds-tabla').innerHTML='<tr><th>Año</th><th class="n">Total</th><th class="n">Privados</th><th class="n">Organismos</th>'+(vista==='bruta'?'<th class="n">Organismos del Estado</th>':'')+'</tr>'+
     r.map(p=>`<tr><td>${p[0]}</td><td class="n"><b>${nf(p[1],1)}%</b></td><td class="n">${nf(p[2],1)}%</td><td class="n">${nf(p[3],1)}%</td>${vista==='bruta'?`<td class="n">${nf(p[4],1)}%</td>`:''}</tr>`).join('');
-  graf(r,ab)}
+  graf(r,ab);rmenosg(r)}
+function rmenosg(r){const g=$('ds-rg'),W=Math.max(g.clientWidth,300),H=150,ml=40,mr=8,mt=14,mb=22,f=r.slice(1);
+  const v=f.map(p=>p[5]-p[6]),lo=Math.min(-4,...v),hi=Math.max(4,...v),bw=(W-ml-mr)/f.length*.6,X=i=>ml+(i+.5)*(W-ml-mr)/f.length,Y=x=>mt+(hi-x)/(hi-lo)*(H-mt-mb);
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tasa real menos crecimiento, por año">`;
+  [lo,0,hi].forEach(x=>s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(x)}" y2="${Y(x)}" stroke="currentColor" opacity="${x===0?.4:.08}"/><text x="${ml-6}" y="${Y(x)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${nf(x,0)}</text>`);
+  f.forEach((p,i)=>{const x=v[i];s+=`<rect x="${X(i)-bw/2}" y="${Y(Math.max(0,x))}" width="${bw}" height="${Math.abs(Y(x)-Y(0))}" fill="${x>0?'var(--pierde)':'var(--gana)'}" opacity=".8"/><text x="${X(i)}" y="${H-6}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${p[0]}</text>`});
+  g.innerHTML=s+'</svg>';
+  const pos=f.findIndex((p,i)=>v[i]>0&&v.slice(i).filter(x=>x>0).length>=Math.min(3,v.length-i));
+  $('ds-rg-txt').innerHTML=`Tasa real promedio que paga la deuda (incluye lo que pesa el dólar) menos el crecimiento. <b style="color:var(--gana)">Verde</b>: la deuda se achica sola como % del PIB, aunque no haya superávit. <b style="color:var(--pierde)">Rojo</b>: crece sola y hace falta superávit para frenarla. `+
+    (v[0]<0?(pos>=0?`Hoy es <b>${nf(v[0],1)} puntos</b> gracias a la deuda barata del canje de 2020; a medida que vence y se renueva a tasa de mercado, se da vuelta: <b>desde ${f[pos][0]} es positiva</b>.`:`Hoy es <b>${nf(v[0],1)} puntos</b> y con estos supuestos sigue negativa los 10 años.`)
+     :`Con estos supuestos ya es positiva desde el primer año (${nf(v[0],1)} puntos).`)}
 const raiz=$('ds');
+const abTxt=()=>{$('ab-turb-o').textContent=AB.turb===1?'como la historia':'× '+nf(AB.turb,2);$('ab-junt-o').textContent=nf(AB.junt,2)};abTxt();
+$('ab-turb').addEventListener('input',e=>{AB.turb=+e.target.value;abTxt();todo()});
+$('ab-junt').addEventListener('input',e=>{AB.junt=+e.target.value;abTxt();todo()});
+$('ab-on').addEventListener('click',e=>{const b=e.target.closest('[data-on]');if(!b)return;const k=b.dataset.on;AB.on[k]=AB.on[k]?0:1;b.classList.toggle('on',!!AB.on[k]);todo()});
+$('ab-ej').addEventListener('click',()=>{AB.verEj=!AB.verEj;$('ab-ej').textContent=AB.verEj?'Ocultar las historias':'Ver 3 historias de ejemplo';$('ab-ej').classList.toggle('on',AB.verEj);$('ab-otras').hidden=!AB.verEj;todo()});
+$('ab-otras').addEventListener('click',()=>{AB.ej++;todo()});
 raiz.addEventListener('input',e=>{const k=(e.target.id||'').replace('ds-','');if(k in st){st[k]=+e.target.value;raiz.querySelectorAll('[data-e]').forEach(c=>c.classList.remove('on'));todo()}});
 $('ds-esc').innerHTML='<span>Escenarios:</span>'+Object.entries(ESC).map(([k,[n]])=>`<button type="button" class="chip${k==='base'?' on':''}" data-e="${k}">${n}</button>`).join('');
 raiz.addEventListener('click',e=>{const b=e.target.closest('[data-e],[data-v],[data-a]');if(!b)return;
-  if(b.dataset.a){abanico=b.dataset.a==='si';raiz.querySelectorAll('[data-a]').forEach(c=>c.classList.toggle('on',c===b))}
+  if(b.dataset.a){abanico=b.dataset.a==='si';raiz.querySelectorAll('[data-a]').forEach(c=>c.classList.toggle('on',c===b));$('ds-abctl').hidden=!abanico}
   else if(b.dataset.e){st={...base,...ESC[b.dataset.e][1]};raiz.querySelectorAll('[data-e]').forEach(c=>c.classList.toggle('on',c===b))}
   else{vista=b.dataset.v;raiz.querySelectorAll('[data-v]').forEach(c=>c.classList.toggle('on',c===b))}todo()});
 $('ds-ref').innerHTML=`Tasa que paga hoy la deuda (promedio): dólares ${nf(HOY.usd,1)}% · organismos ${nf(HOY.multi,1)}% · CER ${nf(HOY.cer,1)}% real · pesos ${nf(HOY.pesos,1)}% real. Lo que pide hoy el mercado para deuda nueva: dólares ${nf(MKT.usd,1)}% (${K.usd_fuente||''}) · CER ${nf(MKT.cer,1)}% real · pesos ${nf(MKT.pesos,1)}% real. Ya renovado a tasa de mercado (según los vencimientos): en pesos ${nf(renovPe[0]*100,0)}% a fin de ${anio0}, ${nf(renovPe[1]*100,0)}% a fin de ${anio0+1}; en moneda extranjera ${nf(renovFx[0]*100,0)}% y ${nf(renovFx[1]*100,0)}%.`;
@@ -421,17 +455,32 @@ def seccion(datos: dict | None) -> str:
 {rng("umbral", "Zona de riesgo", 30, 100, 5, "deuda con privados y organismos; para un país con historia de default el peligro empieza mucho antes del 100% (Reinhart y Rogoff)")}
 </div>
 <details class="mas"><summary>Más supuestos</summary><div class="ctr" style="margin-top:8px">
+{rng("sorp", "Sorpresa de inflación el primer año", 0, 100, 5, "inflación por encima de lo esperado: licúa la deuda en pesos sin ajuste; después el mercado pide más tasa en pesos (Cochrane)")}
 {rng("ps", "Parada súbita: años sin financiamiento en dólares", 0, 3, 1, "nadie presta dólares; se pagan con reservas del BCRA (Calvo)")}
 {rng("beta", "Cuánto sube el riesgo país por cada punto de deuda", 0, 30, 1, "en pb por cada punto del PIB de deuda con privados y organismos por encima de la de hoy")}
 {rng("imulti", "Tasa de los organismos (FMI, BID, Banco Mundial)", 2, 10, .25, "no dependen del riesgo país")}
 {rng("rp", "Tasa real en pesos (deuda nueva)", -5, 10, .5, "por encima de la inflación")}
 {rng("rcer", "Tasa real de la deuda CER nueva", -2, 10, .5, "lo que rinden hoy los bonos CER")}
 </div></details>
+<div class="ab-ctl" id="ds-abctl" hidden>
+<p class="ab-que"><b>¿Qué es el abanico?</b> Como un pronóstico del tiempo: en vez de una sola historia, el simulador arma <b>500 historias posibles</b> de los próximos 10 años.
+En cada una, los años traen sorpresas (crecimiento, dólar, riesgo país, tasa en pesos, superávit) del tamaño de las que tuvo Argentina entre 2004 y 2025. Después cuenta en cuántas de las 500 pasa algo:
+"en 30 de cada 100" quiere decir que pasa en 150 de las 500 historias, o sea, ~30% de chance. Las franjas muestran por dónde pasan la mitad y 8 de cada 10 historias. <b>Vos elegís cómo son las sorpresas:</b></p>
+<div class="ctr">
+<label>Turbulencia <output id="ab-turb-o"></output><input type="range" id="ab-turb" min=".25" max="1.5" step=".05" value="1"><small>1 = como 2004-2025; menos, un país más tranquilo; más, peor que la historia</small></label>
+<label>¿Los años malos vienen juntos? <output id="ab-junt-o"></output><input type="range" id="ab-junt" min="0" max=".9" step=".05" value=".5"><small>0 = cada sorpresa por su lado; alto = cuando cae el PIB también salta el dólar, sube el riesgo país y baja el superávit</small></label>
+</div>
+<div class="fila"><span>Sorpresas en:</span><div class="chips" id="ab-on"><button type="button" class="chip on" data-on="g">Crecimiento</button><button type="button" class="chip on" data-on="dq">Dólar</button><button type="button" class="chip on" data-on="sp">Riesgo país</button><button type="button" class="chip on" data-on="rp">Tasa en pesos</button><button type="button" class="chip on" data-on="pb">Superávit</button></div>
+<button type="button" class="chip" id="ab-ej">Ver 3 historias de ejemplo</button><button type="button" class="chip" id="ab-otras" hidden>Otras 3</button></div>
+</div>
 <div class="kpis" id="ds-kpis"></div>
 <p class="ds-alerta" id="ds-parada" hidden></p>
 <div class="ley" id="ds-ley"></div>
 <div id="ds-graf"></div>
 <p class="ds-ref" id="ds-ref"></p>
+<h3>¿La deuda se achica sola? Tasa real menos crecimiento, año por año</h3>
+<p class="ds-ref" id="ds-rg-txt"></p>
+<div id="ds-rg"></div>
 <details class="detalle"><summary>Año por año, por acreedor</summary><div class="tabla"><table id="ds-tabla"></table></div></details>
 <h3>Cuánto vence cada año, y en qué moneda</h3>
 <p class="ds-ref" id="ds-venc-txt"></p>
@@ -447,6 +496,8 @@ Riesgo país: la tasa de la deuda nueva en dólares sube lo que elijas (pb) por 
 Abanico: 500 caminos con sacudones anuales calibrados con la historia (crecimiento 2004-2025: promedio 2,2% y desvío de 5,5 pp; dólar real: sacudones de ~18% que se corrigen a la mitad en unos 2 años; riesgo país ~300 pb y tasa real en pesos ±3 pp, ambos persistentes; superávit ±1 pp), con un factor común (correlación 0,5, elegida, no estimada) para que los años malos vengan juntos. Es una calibración simple, no un modelo estimado: los resultados se informan redondeados ("en X de cada 100 caminos") porque con 500 caminos el error de simulación es de 2 a 3 puntos. No incluye reestructuraciones: en los caminos más altos, antes habría una.
 Zona de riesgo: umbral para la deuda con privados y organismos, a elección (por defecto 55%); Reinhart y Rogoff muestran que los países con historia de default entran en problemas con niveles de deuda mucho más bajos que los desarrollados.
 Parada súbita (Calvo): durante los años elegidos, el capital en moneda extranjera que vence con privados se paga con dólares que el Tesoro le compra al BCRA con letras intransferibles; el PIB cae 5% el primer año y 1% el segundo, y el riesgo país queda 4 puntos más alto en adelante. Se compara con las reservas brutas del BCRA (no con las netas, que son bastante menores).
+Sorpresa de inflación (Cochrane): el primer año la deuda en pesos sin ajuste pierde valor real en la proporción de la sorpresa; la CER y la de moneda extranjera no; después la tasa real en pesos de la deuda nueva sube (una décima de la sorpresa, hasta 5 pp).
+Tasa real menos crecimiento (Blanchard): para cada año, la tasa real efectiva que pagó la deuda (incluido el efecto del dólar sobre la deuda en moneda extranjera) menos el crecimiento real; si es negativa, la deuda se achica sola como % del PIB.
 Simplificaciones: en el camino único, crecimiento constante y suba del dólar real solo el primer año;
 no hay deuda que aparezca por fuera del déficit (reconocimientos, valuación, letras al BCRA), que en Argentina fue importante. El 154% de 2023 es por medir la deuda en dólares al tipo de cambio de fin de año, justo después de la devaluación.</p>
 </div>
