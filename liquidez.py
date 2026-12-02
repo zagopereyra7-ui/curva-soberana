@@ -68,6 +68,10 @@ ESTILOS = """
 #lq table td,#lq table th{padding:7px 9px}
 #lq input[type=number]{font:inherit;width:110px;text-align:right;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:4px 7px}
 #lq .res td{font-weight:700;border-top:2px solid var(--line)}
+#lq .zv{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:8px 0}@media(max-width:700px){#lq .zv{grid-template-columns:1fr}}
+#lq .zv>div{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card)}
+#lq .zv small{display:block;text-transform:uppercase;letter-spacing:.05em;font-size:11px;color:var(--mut)}#lq .zv b{font-size:17px}#lq .zv p{margin:6px 0;font-size:13.5px}#lq .zv p.f{color:var(--mut);font-size:12.5px}
+#lq .zv-b{position:relative;height:10px;border-radius:6px;background:var(--hover);overflow:hidden;margin:8px 0}#lq .zv-b span{position:absolute;left:0;top:0;bottom:0;border-radius:6px}#lq .zv-b i{position:absolute;top:0;bottom:0;width:2px;background:currentColor;opacity:.35;z-index:1}
 #lq .neg{color:var(--pierde)}#lq .pos{color:var(--gana)}
 #lq .ds-ref{font-size:12.5px;color:var(--mut);margin:6px 0 10px}
 #lq .org{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0}
@@ -110,7 +114,21 @@ function todo(){
    <tr><td>Otros pesos del Tesoro (Banco Nación) <input type="number" id="lq-otrosPes" value="${st.otrosPes}" step=".5" style="width:80px"> billones<small class="f">no están en la serie del BCRA</small></td><td class="n">${nf(st.otrosPes,2)}</td><td></td></tr>
    <tr><td>Parte de lo que vence que está en manos privadas <input type="number" id="lq-privPes" value="${st.privPes}" min="0" max="100" step="5" style="width:64px">%<small class="f">el BCRA, el FGS y el Banco Nación también tienen LECAP, BONCAP y CER; lo que tienen ellos se suele canjear o renovar (ej.: canje del 26/11 de TZXD6, S30N6 y TTD26 del BCRA por bonos de 2027). Con datos públicos no se puede separar: elegilo.</small></td><td></td><td></td></tr>`+
    [['30','Vence en pesos en 30 días'],['90','Vence en pesos en 90 días'],['365','Vence en pesos en 12 meses']].map(([k,n])=>`<tr><td>${n}</td><td class="n">${nf(V[k]/1e6,2)}</td><td class="n">${V[k]>0?nf(Math.min(100,P/V[k]*100))+'%':'–'}</td></tr>`).join('');
-  $('lq-pes-txt').innerHTML=`Con el colchón de hoy, el Tesoro puede pagar sin licitar el <b>${V['90']>0?nf(Math.min(100,P/V['90']*100)):'–'}%</b> de lo que vence en pesos en 90 días; el resto depende de renovar en las licitaciones (rollover). Un colchón chico es más riesgo de refinanciamiento.`}
+  $('lq-pes-txt').innerHTML=`Con el colchón de hoy, el Tesoro puede pagar sin licitar el <b>${V['90']>0?nf(Math.min(100,P/V['90']*100)):'–'}%</b> de lo que vence en pesos en 90 días; el resto depende de renovar en las licitaciones (rollover). Un colchón chico es más riesgo de refinanciamiento.`;
+  // Zona de vulnerabilidad (Cole y Kehoe, 2000): si lo que vence con privados en 12 meses supera la plata propia,
+  // basta con que los inversores DEJEN DE RENOVAR (aunque nada haya cambiado) para que no se pueda pagar: crisis autocumplida.
+  const vUSD=L.usd_privados+st.bcra, liqUSD=depUSD+st.otrosUSD+st.netas, rU=vUSD/Math.max(1,liqUSD);
+  const mesesPes=V['365']>0?P/(V['365']/12):99;
+  const nivel=r=>r<1?['fuera','Fuera de la zona','#2f8a4e']:r<2?['zona','En la zona de vulnerabilidad','#c98a00']:['alta','Muy expuesto','#c8321e'];
+  const barra=(r,max)=>{const w=Math.min(100,r/max*100);return `<div class="zv-b"><i style="left:${100/max}%"></i><i style="left:${200/max}%"></i><span style="width:${w}%;background:${nivel(r)[2]}"></span></div>`};
+  const nU=nivel(rU);
+  $('lq-zona').innerHTML=`<div class="zv"><div><small>En dólares</small><b style="color:${nU[2]}">${nU[1]}</b>
+     <p>Vence con privados en 12 meses <b>US$ ${nf(vUSD/1000,1)} mil M</b> (bonos y pagos del BCRA); dólares propios <b>US$ ${nf(liqUSD/1000,1)} mil M</b> (depósitos del Tesoro + otros + reservas netas): vence <b>${nf(rU,1)} veces</b> lo que hay.</p>${barra(rU,3)}
+     <p class="f">${rU<1?'Aunque nadie renueve ni preste, se puede pagar un año entero con plata propia: una corrida no alcanza para forzar un default.':`Si los inversores dejaran de renovar y nadie prestara, la plata propia alcanza para el ${nf(Math.min(100,100/rU),0)}% de lo que vence. No hace falta que nada cambie: alcanza con que cada uno tema que los otros no renueven.`}</p></div>
+   <div><small>En pesos</small><b style="color:${mesesPes>=3?'#2f8a4e':mesesPes>=1?'#c98a00':'#c8321e'}">El colchón cubre ${mesesPes>=12?'más de un año':nf(mesesPes,1)+' meses'}</b>
+     <p>Vence en 12 meses <b>$ ${nf(V['365']/1e6,1)} billones</b> (el ${st.privPes}% que elegiste arriba como privado${st.privPes>=100?': incluye lo que tienen el BCRA, el FGS y el Banco Nación, que suelen renovar':''}); el colchón es <b>$ ${nf(P/1e6,1)} billones</b>. Las licitaciones son cada 15 días: el colchón dice cuántas licitaciones malas seguidas se aguantan.</p>
+     <p class="f">En pesos el Tesoro no puede caer en default técnico porque el BCRA puede emitir: si no renuevan, el riesgo es inflación y presión sobre el dólar, no la cesación de pagos.</p></div></div>`;
+  DEUDA.liq.zona={usd:{vence:vUSD,liquidez:liqUSD,veces:rU},pesos:{vence:V['365'],colchon:P,meses:mesesPes}}}
 const raiz=$('lq');
 raiz.addEventListener('change',e=>{const t=e.target,v=+t.value||0;
   if(t.dataset.o!=null)st.org[+t.dataset.o][t.dataset.k]=v;else if(t.id==='lq-bcra')st.bcra=v;else if(t.id==='lq-emision')st.emision=v;else if(t.id==='lq-compra')st.compra=v;else if(t.id==='lq-netas')st.netas=v;else if(t.id==='lq-tasaEm')st.tasaEm=v;else if(t.id==='lq-otrosUSD')st.otrosUSD=v;else if(t.id==='lq-otrosPes')st.otrosPes=v;else if(t.id==='lq-privPes')st.privPes=v;else return;todo()});
@@ -127,8 +145,12 @@ def seccion(datos: dict | None) -> str:
 <div class="kpis" id="lq-kpis"></div>
 <div class="dos"><div><h3>Dólares, próximos 12 meses</h3><div class="tabla"><table id="lq-dol"></table></div></div>
 <div><h3>Pesos: el colchón</h3><div class="tabla"><table id="lq-pes"></table></div><p class="ds-ref" id="lq-pes-txt"></p></div></div>
+<h3>¿Puede haber una corrida? Zona de vulnerabilidad</h3>
+<p class="ds-ref">Una crisis de deuda puede pasar aunque nada cambie, solo porque los inversores temen que los demás no renueven (Cole y Kehoe). Eso es posible cuando lo que vence en el año es más que la plata propia: en esa zona, el riesgo depende del humor del mercado. Verde: fuera de la zona; amarillo: vence entre 1 y 2 veces lo que hay; rojo: más de 2 veces.</p>
+<div id="lq-zona"></div>
 <p class="mut">Depósitos del Tesoro en el BCRA: API del BCRA (variables 1265 en pesos y 1266 en moneda extranjera, en pesos; pasados a dólares al A3500 de hoy). Pagos en dólares: bono por bono y perfil oficial de organismos (ver "¿Le alcanza al Tesoro?" en Finanzas públicas).
 Desembolsos de organismos: anuncios públicos, editables; solo cuenta la parte que va a la Nación. Reservas netas: el BCRA no las publica; el valor de partida es un punto medio de estimaciones privadas. {RESERVAS_NETAS["fuente"]}
-Vencimientos en pesos: stock al día (sin la deuda dentro del Estado), valor de mercado.</p>
+Vencimientos en pesos: stock al día (sin la deuda dentro del Estado), valor de mercado.
+Zona de vulnerabilidad: Cole y Kehoe (2000, Review of Economic Studies), crisis autocumplidas de renovación. Dólares propios = depósitos del Tesoro + otros dólares + reservas netas supuestas (los desembolsos y emisiones no cuentan porque dependen de que alguien preste). Los organismos no se incluyen en lo que vence porque suelen refinanciarse. El modelo dice cuándo una corrida es posible, no si va a pasar.</p>
 </div>
 <script type="application/json" id="lq-datos">{json.dumps(datos, ensure_ascii=False)}</script>{SCRIPT}</section>"""

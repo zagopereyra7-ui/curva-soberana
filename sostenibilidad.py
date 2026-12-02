@@ -504,6 +504,7 @@ $('ds-ref').innerHTML=`Tasa que paga hoy la deuda (promedio): dólares ${nf(HOY.
 // ---------- Pruebas de estrés estandarizadas (marco del FMI para países con acceso al mercado, 2013) ----------
 // Cada una se aplica sobre tus supuestos (el camino único): crecimiento −1 desvío (5 pp) 2 años; tasa +200 pb; superávit −1 pp
 // 2 años; dólar real +30% el primer año; pasivos contingentes: 10% del PIB de deuda nueva y crecimiento −1 desvío 2 años; combinado.
+const LIM={d:70,n:15};
 const PRUEBAS=[['base','Tus supuestos',()=>null],
   ['g','Crecimiento',t=>t<2?{g:-5,dq:0,sp:0,rp:0,pb:0}:null],
   ['i','Tasa +200 pb',()=>({g:0,dq:0,sp:2,rp:2,pb:0})],
@@ -517,7 +518,7 @@ function nbf(r,sh){ // necesidades brutas de financiamiento por año (1 a 3), % 
     const cap=((pe3[t]||0)+(fx3[t]||0)*q)*1000,inte=(int3[t]||0)*1000;out.push((cap+inte)/(pibM*pibR)*100-(st.pb+(e?e.pb:0)))}return Math.max(...out)}
 function estres(){const filas=PRUEBAS.map(([id,n,f])=>{const sh=Array.from({length:N},(_,t)=>f(t));const usa=sh.some(Boolean)?sh.map(x=>x||{g:0,dq:0,sp:0,rp:0,pb:0}):null;
     const r=proyectar(st,null,usa);return {id,n,max:Math.max(...r.map(p=>p[1])),fin:r[N][1],nbf:nbf(r,usa)}});
-  const UD=70,UN=15,celda=(v,u)=>`<td class="n" style="background:${v>u?'rgba(200,50,30,.18)':'rgba(47,138,78,.14)'}">${nf(v,0)}%</td>`;
+  const UD=LIM.d,UN=LIM.n,celda=(v,u)=>`<td class="n" style="background:${v>u?'rgba(200,50,30,.18)':'rgba(47,138,78,.14)'}">${nf(v,0)}%</td>`;
   const EXP={base:'Tus supuestos, sin ningún golpe.',g:'El PIB crece 5 puntos menos de lo que supusiste durante 2 años (un mal año típico de Argentina).',i:'La deuda nueva paga 2 puntos más de tasa todos los años.',pb:'El superávit primario es 1 punto del PIB más bajo durante 2 años.',fx:'El dólar real sube 30% de golpe el primer año (como una devaluación).',cont:'Aparece deuda nueva por 10% del PIB (por ejemplo, un rescate a bancos o provincias) y el PIB crece 5 puntos menos 2 años.',comb:'Todos los golpes juntos, menos el rescate.'};
   $('ds-estres').innerHTML='<tr><th>Prueba</th>'+filas.map(f=>`<th class="n" data-tip="${EXP[f.id]}">${f.n} ⓘ</th>`).join('')+'</tr>'+
     `<tr><td>Hasta dónde llega la deuda, % del PIB (límite ${UD}%)</td>${filas.map(f=>celda(f.max,UD)).join('')}</tr>`+
@@ -529,6 +530,9 @@ function estres(){const filas=PRUEBAS.map(([id,n,f])=>{const sh=Array.from({leng
   $('ds-perfil').innerHTML='<tr><th>Perfil de la deuda</th><th class="n">Hoy</th><th class="n">Bajo riesgo hasta</th><th class="n">Alto riesgo desde</th></tr>'+
     (window.DEUDA=window.DEUDA||{},DEUDA.estres={filas,perfil:perfil.filter(x=>x[1]!=null)},'')+perfil.filter(x=>x[1]!=null).map(([n,v,a,b])=>`<tr><td>${n}</td><td class="n" style="background:${v>=b?'rgba(200,50,30,.18)':v>=a?'rgba(201,138,0,.18)':'rgba(47,138,78,.14)'}"><b>${nf(v,0)}</b></td><td class="n">${a}</td><td class="n">${b}</td></tr>`).join('')}
 const _todo=todo;todo=function(){_todo();estres()};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-lim]');if(!b)return;const [d,n]=b.dataset.lim.split(',').map(Number);LIM.d=d;LIM.n=n;$('ds-limd').value=d;$('ds-limn').value=n;
+  document.querySelectorAll('[data-lim]').forEach(c=>c.classList.toggle('on',c===b));estres()});
+document.addEventListener('change',e=>{if(e.target.id==='ds-limd'||e.target.id==='ds-limn'){LIM.d=+$('ds-limd').value||70;LIM.n=+$('ds-limn').value||15;document.querySelectorAll('[data-lim]').forEach(c=>c.classList.toggle('on',c.dataset.lim===LIM.d+','+LIM.n));estres()}});
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{todo();vencimientos()},150)});todo();vencimientos();
 })()</script>"""
 
@@ -584,6 +588,7 @@ En cada una, los años traen sorpresas (crecimiento, dólar, riesgo país, tasa 
 <p class="ds-ref" id="ds-ref"></p>
 <h3>¿Y si algo sale mal? Pruebas de estrés</h3>
 <p class="ds-ref">Son los <b>mismos golpes que usa el FMI para todos los países</b>, así los resultados se pueden comparar. Cada columna toma tus supuestos y les agrega una sola cosa mala (la última, todas juntas): un mal año de crecimiento, tasas más altas, menos superávit, un salto del dólar o un rescate (por ejemplo, a los bancos). Te dice <b>hasta dónde llegaría la deuda</b> y <b>cuánto habría que salir a pedir por año</b>. Rojo: pasa el límite que el FMI considera riesgoso para emergentes. Pasá el mouse por cada prueba para ver el golpe exacto.</p>
+<div class="fila"><span>Límites:</span><button type="button" class="chip on" data-lim="70,15">FMI para emergentes (deuda 70%, pedir 15% por año)</button><button type="button" class="chip" data-lim="50,10">Para un país con historia de default (50% y 10%)</button><label style="font-size:12.5px">propios: deuda <input type="number" id="ds-limd" value="70" step="5" style="width:56px">% · pedir <input type="number" id="ds-limn" value="15" step="1" style="width:50px">%</label></div>
 <div class="tabla"><table id="ds-estres"></table></div>
 <div class="tabla" style="margin-top:10px"><table id="ds-perfil"></table></div>
 <h3>¿Por qué sube o baja la deuda cada año?</h3>
@@ -604,7 +609,7 @@ la deuda con organismos del propio Estado (BCRA, FGS, Banco Nación) se renueva 
 (en pesos, menos la inflación que descuenta el mercado a 3 meses, anualizada: es solo una referencia para 10 años). Dólar linked y euros se tratan como moneda extranjera.
 Pruebas de estrés: inspiradas en el marco de sostenibilidad de deuda del FMI para países con acceso al mercado de 2013 (reemplazado en 2021 por el marco de riesgo soberano: se usan como referencia).
 Golpes: crecimiento un desvío menos (5 pp) 2 años; tasa +200 pb sobre la deuda nueva; superávit primario 1 pp menos 2 años; dólar real +30% el primer año; pasivos contingentes: 10% del PIB de deuda nueva y crecimiento un desvío menos 2 años; combinado: todos menos los contingentes.
-Umbrales: deuda 70% del PIB y necesidades brutas de financiamiento 15% del PIB por año; perfil: riesgo país 200/600 pb, deuda en moneda extranjera 20/60% y en manos de no residentes 15/45% de la deuda.
+Umbrales: deuda 70% del PIB y necesidades brutas de financiamiento 15% del PIB por año (FMI para emergentes); la opción para países con historia de default (50% y 10%) sigue a Reinhart, Rogoff y Savastano (2003), que muestran que esos países entran en crisis con mucha menos deuda: los números son una referencia elegida, no un estándar oficial; perfil: riesgo país 200/600 pb, deuda en moneda extranjera 20/60% y en manos de no residentes 15/45% de la deuda.
 Necesidades de financiamiento: capital que vence (perfil oficial, incluye LECAP que se renuevan y deuda dentro del Estado) más intereses, menos el superávit; la parte en moneda extranjera sube con el dólar real.
 Riesgo país: la tasa de la deuda nueva en dólares sube lo que elijas (pb) por cada punto del PIB que la deuda con privados y organismos quede por encima de la de hoy (por defecto 5 pb; las estimaciones para emergentes suelen ir de 2 a 10 pb, más en países con historia de default).
 Abanico: 500 caminos con sacudones anuales calibrados con la historia (crecimiento 2004-2025: promedio 2,2% y desvío de 5,5 pp; dólar real: sacudones de ~18% que se corrigen a la mitad en unos 2 años; riesgo país ~300 pb y tasa real en pesos ±3 pp, ambos persistentes; superávit ±1 pp), con un factor común (correlación 0,5, elegida, no estimada) para que los años malos vengan juntos. Es una calibración simple, no un modelo estimado: los resultados se informan redondeados ("en X de cada 100 caminos") porque con 500 caminos el error de simulación es de 2 a 3 puntos. No incluye reestructuraciones: en los caminos más altos, antes habría una.
