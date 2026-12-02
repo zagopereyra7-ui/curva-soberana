@@ -106,6 +106,9 @@ details.nota p{font-size:12.5px;color:var(--mut);line-height:1.6;margin:8px 0;ma
 @media (max-width:600px){.selector{gap:6px}.selector a{padding:10px}.selector a.on{padding:9px}.selector a b{font-size:15px}.selector a span{display:none}}
 .nav{justify-content:center}
 .vista[hidden]{display:none}
+.tip{position:fixed;z-index:50;display:none;max-width:340px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:9px 11px;font-size:12.5px;line-height:1.45;pointer-events:none}
+.tip b{font-weight:700}.tip table{border-collapse:collapse;width:100%;margin-top:4px}.tip td{padding:1px 0;border:0;font-size:12px}.tip td:last-child{text-align:right;padding-left:10px;font-variant-numeric:tabular-nums}
+[data-tip]{cursor:help}
 .guia{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 16px}
 .guia>div{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:12px;background:var(--hover);font-size:13.5px;line-height:1.45}
 .guia i{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--acento);color:#fff;font-style:normal;font-size:12px;font-weight:700}
@@ -158,6 +161,13 @@ table{font-variant-numeric:tabular-nums} th{text-transform:uppercase;letter-spac
 """
 
 SCRIPT_UX = """<script>(()=>{
+// tooltip: cualquier elemento con data-tip (HTML) muestra el detalle al pasar el mouse o tocar
+const tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+const mover=e=>{const x=e.touches?e.touches[0].clientX:e.clientX,y=e.touches?e.touches[0].clientY:e.clientY,w=tip.offsetWidth,h=tip.offsetHeight;
+  tip.style.left=Math.min(innerWidth-w-8,Math.max(8,x+14))+'px';tip.style.top=(y+h+20>innerHeight?y-h-12:y+14)+'px'};
+document.addEventListener('mouseover',e=>{const t=e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.innerHTML=t.getAttribute('data-tip');tip.style.display='block';mover(e)});
+document.addEventListener('mousemove',e=>{if(tip.style.display==='block')mover(e)});
+document.addEventListener('touchstart',e=>{const t=e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.innerHTML=t.getAttribute('data-tip');tip.style.display='block';mover(e)},{passive:true});
 const r=document.documentElement,b=document.querySelector('.tema');
 const pon=t=>{r.dataset.theme=t;b.textContent=t==='dark'?'☀':'☾';try{localStorage.setItem('tema',t)}catch(e){}};
 let t=null;try{t=localStorage.getItem('tema')}catch(e){}

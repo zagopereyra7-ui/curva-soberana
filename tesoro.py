@@ -139,7 +139,11 @@ function todo(){for(const k in st){$('tz-'+k).value=st[k];$('tz-'+k+'-o').textCo
   const g=$('tz-graf'),W=Math.max(g.clientWidth,300),H=230,ml=40,mr=8,mt=16,mb=26,y1=Math.max(1000,Math.ceil(Math.max(...tot)/1000)*1000),bw=(W-ml-mr)/M.length*.62,X=i=>ml+(i+.5)*(W-ml-mr)/M.length,Y=v=>mt+(y1-v)/y1*(H-mt-mb);
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Pagos de deuda en dólares por mes">`;
   for(let v=0;v<=y1;v+=1000)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".08"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${v/1000}</text>`;
-  M.forEach((m,i)=>{let y0=0;capas.forEach(([,c,v])=>{const x=v[i];if(x>0)s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});
+const at=h=>String(h).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  M.forEach((m,i)=>{let y0=0;
+    const th=`<b>${lab(m)}</b> · US$ ${nf(tot[i],0)} M<table>`+capas.map(([n,,v])=>`<tr><td>${n}</td><td>US$ ${nf(v[i],0)} M</td></tr>`).join('')+'</table>'+(/-0[17]$/.test(m)?'<span style="opacity:.7">Los Globales y Bonares pagan el 9 de enero y el 9 de julio.</span>':'');
+    s+=`<g data-tip="${at(th)}">`;
+    capas.forEach(([,c,v])=>{const x=v[i];if(x>0)s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});s+='</g>';
     if(y0>300)s+=`<text x="${X(i)}" y="${Y(y0)-4}" text-anchor="middle" font-size="10.5" font-weight="600" fill="currentColor">${nf(y0/1000,1)}</text>`;
     s+=`<text x="${X(i)}" y="${H-8}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${lab(m)}</text>`});
   g.innerHTML=s+'</svg>';

@@ -34,6 +34,19 @@ ESTILOS = """
 .tabla-scroll table{margin:0;width:100%}.tabla-scroll th{position:sticky;top:0;background:var(--card);z-index:1}
 .boton{display:inline-block;font-size:13.5px;font-weight:600;padding:7px 13px;border-radius:9px;border:1px solid var(--acento);color:var(--acento);text-decoration:none}
 .graf svg{display:block;width:100%}
+/* ---- prolijidad (03/12) ---- */
+#dp .card{padding:14px 30px 26px}
+#dp .card h2{font-size:22px;margin:4px 0 4px}
+#dp .ds-ref{font-size:13px;color:var(--mut);margin:4px 0 8px;max-width:820px}
+#dp .card .lead{font-size:14.5px;margin:0 0 14px;max-width:760px}
+#dp table{font-size:13.5px}
+#dp th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:600;background:var(--hover)}
+#dp tr:nth-child(even) td{background:color-mix(in srgb,var(--hover) 45%,transparent)}
+#dp td,#dp th{padding:7px 10px}
+.resumen{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acento);border-radius:14px;padding:14px 20px;margin:12px 0 4px;box-shadow:var(--sombra)}
+.resumen h2{font-size:15px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.06em;color:var(--acento)}
+.resumen ul{margin:0;padding-left:18px}.resumen li{margin:5px 0;font-size:14.5px;line-height:1.5}
+details.nota{margin-top:14px}
 #informe{display:none}
 @media print{body.imprimiendo>*:not(#informe){display:none!important}body.imprimiendo #informe{display:block;font:10.5px/1.4 Inter,Arial,sans-serif;color:#111}
 #informe h1{font-size:16px;margin:0 0 2px}#informe h2{font-size:12.5px;margin:10px 0 3px}#informe p{margin:3px 0}#informe .m{color:#555;font-size:9.5px}
@@ -72,7 +85,15 @@ function venc(){const g=$('dp-venc'),W=Math.max(g.clientWidth,300),H2=230,ml=40,
   const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
   let s=`<svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="Vencimientos por mes y moneda">`;
   for(let v=0;v<=y1;v+=y1/5)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".08"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${nf(v/1000,0)}</text>`;
-  meses.forEach((m,i)=>{let y0=0;capas.forEach(([,c,v])=>{const x=v[i];if(x>0)s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});
+const at=h=>String(h).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  meses.forEach((m,i)=>{let y0=0;
+    const det=ins.filter(x=>!/Dólares|Euros|Yenes/.test(x.moneda)&&(x.vencimiento||'').slice(0,7)===m).sort((a,b)=>b.vn_actualizado-a.vn_actualizado);
+    const fila=(n,v)=>`<tr><td>${n}</td><td>US$ ${nf(v,0)} M</td></tr>`;
+    const th=`<b>${MES[+m.slice(5)-1]} ${m.slice(0,4)}</b> · total US$ ${nf(tot[i]/1000,1)} mil M<table>`+
+      (det.length?`<tr><td colspan="2"><b>En pesos</b> (se renuevan en las licitaciones)</td></tr>`+det.slice(0,8).map(x=>fila(`${x.ticker||x.nombre.slice(0,26)} · vence ${x.vencimiento.slice(8,10)}/${x.vencimiento.slice(5,7)} · ${x.moneda}`,x.vn_actualizado)).join('')+(det.length>8?`<tr><td>y ${det.length-8} más</td><td></td></tr>`:''):'')+
+      `<tr><td colspan="2"><b>En dólares</b></td></tr>`+fila('Globales y Bonares (bonistas)',T.pagos.gb[m])+fila('Bonos nuevos en dólares (AO27, AO28, AN29)',T.pagos.nuevos[m])+fila('Organismos (FMI, BID, Banco Mundial…)',T.pagos.org[m])+'</table>';
+    s+=`<g data-tip="${at(th)}">`;
+    capas.forEach(([,c,v])=>{const x=v[i];if(x>0)s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});s+='</g>';
     s+=`<text x="${X(i)}" y="${Y(y0)-4}" text-anchor="middle" font-size="10.5" font-weight="600" fill="currentColor">${nf(y0/1000,1)}</text><text x="${X(i)}" y="${H2-8}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${MES[+m.slice(5)-1]} '${m.slice(2,4)}</text>`});
   g.innerHTML=s+'</svg>';
   $('dp-venc-ley').innerHTML=capas.map(([n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('')+'<span>· miles de millones de US$</span>';
@@ -87,6 +108,10 @@ function tabla(){const q=fq.value.toLowerCase();const xs=D.instrumentos.filter(x
   const tot=xs.reduce((s,x)=>s+x.vn_actualizado,0);
   tb.innerHTML='<tr><th>Bono</th><th>Instrumento (nombre oficial)</th><th>Tipo</th><th>Moneda</th><th>Vence</th><th class="n">Mill. US$</th><th class="n">% del PIB</th><th class="n">Precio hoy</th><th class="n">TIR hoy</th></tr>'+xs.map(x=>`<tr><td><b>${x.ticker||'–'}</b></td><td>${x.nombre}${x.dentro_del_estado?' <small class="mut">(dentro del Estado)</small>':''}</td><td>${x.tipo}</td><td>${x.moneda}</td><td>${(x.vencimiento||'').split('-').reverse().join('/')}</td><td class="n">${nf(x.vn_actualizado,0)}</td><td class="n">${nf(x.vn_actualizado/pibUSD*100,2)}</td><td class="n">${x.precio?nf(x.precio,2):'–'}</td><td class="n">${x.tir!=null?nf(x.tir,1)+'%':'–'}</td></tr>`).join('')+
    `<tr><td></td><td><b>Total (${xs.length})</b></td><td></td><td></td><td></td><td class="n"><b>${nf(tot,0)}</b></td><td class="n"><b>${nf(tot/pibUSD*100,1)}</b></td><td></td><td></td></tr>`}
+// tipos en cascada: al elegir una moneda, solo los tipos que existen en esa moneda
+function opcionesTipo(){const ts=[...new Set(D.instrumentos.filter(x=>(!fm.value||x.moneda===fm.value)&&(fe.checked||!x.dentro_del_estado)).map(x=>x.tipo))].sort(),prev=ft.value;
+  ft.innerHTML='<option value="">Todos los tipos</option>'+ts.map(m=>`<option>${m}</option>`).join('');ft.value=ts.includes(prev)?prev:''}
+fm.addEventListener('input',opcionesTipo);fe.addEventListener('input',opcionesTipo);opcionesTipo();
 [fm,ft,fq,fe].forEach(e=>e.addEventListener('input',tabla));
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{hgraf();venc()},150)});hgraf();venc();tabla();
 })()</script>"""
@@ -259,6 +284,7 @@ Flechas: rojo si el cambio aumenta el riesgo, verde si lo baja. Moneda extranjer
 <p class="lead">Lo que hay que pagar o renovar, por moneda. Sin la deuda dentro del Estado.</p>
 <p id="dp-venc-txt"></p><div class="ley" id="dp-venc-ley"></div><div class="graf" id="dp-venc"></div>
 <h3>Capital que vence por año (miles de millones de US$)</h3>
+<p class="ds-ref">Solo la deuda que <b>existe hoy</b>. Los pesos casi desaparecen después de 2028 porque la deuda en pesos es corta (LECAP, BONCAP, CER de 1 a 2 años): lo que vence se va a renovar con deuda nueva que todavía no existe, y por eso no figura acá. Para ver cómo podría quedar, usá la estrategia de financiamiento más abajo.</p>
 <div class="tabla"><table><tr><th>Año</th><th class="n">En pesos</th><th class="n">En moneda extranjera</th><th class="n">Total</th></tr>{vfilas}</table></div>
 <p class="mut">Mes a mes: en pesos, el valor actualizado de cada instrumento que vence (las LECAP y BONCAP pagan además los intereses capitalizados: el pago real es algo mayor); en dólares, pagos de bonos bono por bono (capital e intereses) y organismos (perfil oficial).
 Año a año: capital (cuadro A.3.7), incluida la deuda dentro del Estado. Todo al tipo de cambio de la fecha de los datos.</p></section>
@@ -314,6 +340,36 @@ $('ex-pdf').onclick=()=>{{const X=window.DEUDA||{{}},inf=$('informe');document.b
 <script type="application/json" id="dp-datos">{json.dumps(datos, ensure_ascii=False).replace("</", "<\\/")}</script>{SCRIPT}{SCRIPT_UX}</body></html>"""
 
 
+def resumen(d: dict, sd: dict | None) -> str:
+    """Cinco frases con lo más importante, armadas con los datos del día."""
+    a = d["acreedores"]
+    pib = a["total"][0] / a["total"][1] * 100
+    fr = []
+    h = d["historia"]
+    serie = next((v for k, v in h["series"].items() if k.endswith("PIB | Deuda Bruta de la Administración Central")), None)
+    anual = [v for p, v in zip(h["periodos"], serie or []) if p.isdigit() and v is not None]
+    if anual:
+        dif = a["total"][1] - anual[-1] * 100
+        fr.append(f"La deuda bruta es <b>{_n(a['total'][1])}% del PIB</b> ({'bajó' if dif < 0 else 'subió'} {_n(abs(dif))} puntos desde fin del año pasado); con privados y organismos internacionales, <b>{_n(a['privados'][1] + a['elegible'][1] + a['multi'][1])}%</b>.")
+    if sd:
+        en_pesos = lambda c: c["moneda"] not in ("Dólares", "Euros", "Yenes")
+        tp = sum(c["usd"] for c in sd["calendario"] if en_pesos(c))
+        td = sum(c["usd"] for c in sd["calendario"] if not en_pesos(c))
+        fr.append(f"En los próximos 90 días vencen <b>$ {_n(tp * sd['tc_hoy'] / 1e6, 1)} billones en pesos</b> (se renuevan en las licitaciones) y hay que pagar <b>US$ {_n(td / 1000, 1)} mil millones en dólares</b> a privados.")
+        dem = sd.get("demanda") or []
+        if dem:
+            u = dem[-1]
+            fr.append(f"En la última licitación ({u['fecha'][8:10]}/{u['fecha'][5:7]}) hubo <b>{_n(u['cobertura'], 2)} pesos ofertados por cada peso adjudicado</b>{': poca demanda de sobra' if u['cobertura'] < 1.15 else ''}.")
+    fx = d.get("fx_plazo") or {}
+    res = (d.get("reservas") or {}).get("valor")
+    if fx and res:
+        fr.append(f"En 12 meses hay que pagar <b>US$ {_n(fx['12'] / 1000, 1)} mil millones en moneda extranjera</b>, el {_n(fx['12'] / res * 100, 0)}% de las reservas brutas (y bastante más de las netas).")
+    embi = (d.get("mercado") or {}).get("embi")
+    if embi:
+        fr.append(f"El riesgo país está en <b>{_n(embi, 0)} puntos</b>: el mercado cobra el riesgo de 2027 y por eso hoy alargar plazos es caro (los CER y los bonos en dólares posteriores a 2027 rinden 9% a 13% real).")
+    return '<div class="resumen"><h2>En cinco frases</h2><ul>' + "".join(f"<li>{x}</li>" for x in fr) + "</ul></div>"
+
+
 def escribir(sim: dict | None, so: dict | None) -> None:
     import deuda_datos as DD
     d = DD.armar(sim, so)
@@ -344,5 +400,14 @@ def escribir(sim: dict | None, so: dict | None) -> None:
             pr = '<section class="card" id="proyeccion"><div class="eti">Proyección y estrés</div>' + SOS.seccion(so) + "</section>"
     except Exception as e:  # noqa: BLE001
         print("proyección:", e)
-    (BASE / "docs" / "deuda.html").write_text(html(d, est, sd, lq, pr), encoding="utf-8")
+    pagina = html(d, est, sd, lq, pr)
+    # resumen de 5 frases arriba de todo
+    try:
+        pagina = pagina.replace('<section class="card" id="dia">', resumen(d, sd) + '\n<section class="card" id="dia">', 1)
+    except Exception as e:  # noqa: BLE001
+        print("resumen:", e)
+    # notas metodológicas plegadas: cada párrafo largo de fuentes/método pasa a "Cómo se calcula"
+    import re as _re
+    pagina = _re.sub(r'<p class="mut"([^>]*)>(.{220,}?)</p>', lambda m: f'<details class="nota"><summary>Cómo se calcula, fuentes y notas</summary><p{m.group(1)}>{m.group(2)}</p></details>', pagina, flags=_re.S)
+    (BASE / "docs" / "deuda.html").write_text(pagina, encoding="utf-8")
     print("página: deuda.html")

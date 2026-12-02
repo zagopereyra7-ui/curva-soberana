@@ -416,7 +416,16 @@ function vencimientos(){const g=$('ds-venc'),W=Math.max(g.clientWidth,300),H=210
   const y1=Math.ceil(Math.max(...tot)/20)*20,bw=(W-ml-mr)/an.length*.62,X=i=>ml+(i+.5)*(W-ml-mr)/an.length,Y=v=>mt+(y1-v)/y1*(H-mt-mb);
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Capital que vence por año, por moneda">`;
   for(let v=0;v<=y1;v+=20)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".08"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${v}</text>`;
-  an.forEach((a,i)=>{let y0=0;capas.forEach(([v,c])=>{const x=v[i]||0;s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});
+const at=h=>String(h).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const sv=k=>((B[k]||{}).servicios||[]);
+  an.forEach((a,i)=>{let y0=0;const j=(V.anios||[]).indexOf(a);
+    const fila=(n,v)=>`<tr><td>${n}</td><td>US$ ${nf(v,1)} mil M</td></tr>`;
+    const th=`<b>${a==='2026'?'2.º semestre de 2026':a}</b> · capital total US$ ${nf(tot[i],1)} mil M<table>`+
+      `<tr><td colspan="2"><b>Capital, por moneda</b></td></tr>`+fila('En pesos (LECAP, BONCAP, CER, dólar linked)',vPe[i]||0)+fila('En moneda extranjera, bonos y otros',vFx[i]||0)+fila('En moneda extranjera, con organismos',org[i]||0)+
+      (j>=0?`<tr><td colspan="2"><b>Capital e intereses, por acreedor</b></td></tr>`+fila('Títulos públicos (bonistas y organismos del Estado)',sv('TÍTULOS PÚBLICOS')[j]||0)+fila('Letras del Tesoro',sv('LETRAS DEL TESORO')[j]||0)+fila('Organismos internacionales (FMI, BID, Banco Mundial, CAF)',sv('ORGANISMOS INTERNACIONALES')[j]||0)+fila('Organismos oficiales (Club de París y otros países)',sv('ORGANISMOS OFICIALES')[j]||0):'')+
+      `</table><span style="opacity:.7">Incluye la deuda dentro del Estado. Al tipo de cambio de la fecha de los datos.</span>`;
+    s+=`<g data-tip="${at(th)}">`;
+    capas.forEach(([v,c])=>{const x=v[i]||0;s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});s+='</g>';
     s+=`<text x="${X(i)}" y="${Y(y0)-4}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${nf(y0,0)}</text><text x="${X(i)}" y="${H-7}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${a==='2026'?"2.º sem. '26":a}</text>`});
   g.innerHTML=s+'</svg>';
   const k=1,fx=(vFx[k]||0)+(org[k]||0);
