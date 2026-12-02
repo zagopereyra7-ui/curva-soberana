@@ -13,23 +13,66 @@ from datetime import date
 PESOS = {"Pesos (tasa fija)": "fija", "Pesos (tasa variable)": "fija", "CER": "cer", "Dólar linked": "dl"}
 
 
-def exportar(sd: dict | None, es: dict | None, lq: dict | None) -> dict | None:
+def _cer(desde: str, hasta: str) -> dict:
+    import instrumentos as I
+    try:
+        return {k.isoformat(): v for k, v in I.serie_bcra(30, desde, hasta).items()}
+    except Exception as e:  # noqa: BLE001
+        print("licitaciones (CER):", e)
+        return {}
+
+
+def exportar(sd: dict | None, es: dict | None, lq: dict | None, dd: dict | None = None) -> dict | None:
+    """Vencimientos en pesos por instrumento con lo que se paga al vencer, pagos en dólares por mes y colchones."""
     if not sd or not es:
         return None
     tc = sd["tc_hoy"]
-    hoy = date.today().isoformat()
-    items = []
+    hoy = date.today()
+    emis = [s["emision"] for s in sd["stock"] if s.get("emision")]
+    cer = _cer(min(emis), hoy.isoformat()) if emis else {}
+    cer_en = lambda f: cer[max(k for k in cer if k <= f)] if cer and any(k <= f for k in cer) else None
+    cer_hoy = cer[max(cer)] if cer else None
+    items, exacto, total = [], 0.0, 0.0
     for s in sd["stock"]:
         t = PESOS.get(s["moneda"])
-        if not t or s["dentro_del_estado"] or s["vto"] < hoy:
+        if not t or s["dentro_del_estado"] or s["vto"] < hoy.isoformat():
             continue
-        items.append({"tk": s["ticker"] or s["nombre"][:24], "t": t, "vto": s["vto"], "b": round(s["usd_hoy"] * tc / 1e6, 4)})
+        b, g = s["usd_hoy"] * tc / 1e6, "curva"          # por defecto: valor de mercado de hoy, llevado al vencimiento con la curva
+        vno, em = s.get("vno"), s.get("emision")
+        if s.get("tipo") == "fija" and vno and s.get("tem") and em:
+            # LECAP y BONCAP: pagan el valor nominal capitalizado a su tasa mensual desde la emisión hasta el vencimiento
+            n = (date.fromisoformat(s["vto"]) - date.fromisoformat(em)).days / 30.4375
+            b, g = vno * (1 + s["tem"] / 100) ** n / 1e6, "fijo"
+        elif s.get("tipo") == "cer" and vno and em and cer_hoy and cer_en(em):
+            # CER cero cupón: valor nominal ajustado por CER hasta hoy; de hoy al vencimiento crece con la inflación del escenario
+            b, g = vno * cer_hoy / cer_en(em) / 1e6, "inf"
+        elif s.get("tir") is not None and s["moneda"] != "Pesos (tasa variable)" and -5 < s["tir"] < 80:
+            # cero cupón con precio de hoy: lo que vale hoy × (1 + su propia TIR) hasta el vencimiento (CER y dólar linked: TIR real o
+            # sobre el dólar, más la inflación o la devaluación del escenario)
+            g = "tir"
+        elif s.get("tipo") == "dl" and vno:
+            b, g = vno * tc / 1e6, "dev"                     # dólar linked: valor nominal en dólares al tipo de cambio del vencimiento
+        total += b
+        if g != "curva":
+            exacto += b
+        items.append({"tk": s["ticker"] or s["nombre"][:24], "t": t, "vto": s["vto"], "b": round(b, 4), "g": g, **({"r": s["tir"]} if g == "tir" else {})})
     colchon = None
     if lq and lq.get("depositos", {}).get("pesos"):
         p = lq["depositos"]["pesos"]
         colchon = {"valor": round(p["valor"] / 1e6, 3), "fecha": p["fecha"]}
-    return {"hoy": hoy, "tc": tc, "items": items, "curvas": es["curvas"], "rem": es.get("rem"), "techos": es.get("techos") or {},
-            "colchon": colchon, "ultima": sd.get("ultima_licitacion")}
+    usd = None
+    pu = (dd or {}).get("pagos_usd") or {}
+    if pu.get("pagos24") and lq:
+        P = pu["pagos24"]
+        usd = {"meses": pu["meses24"], "priv": [round(P["gb"][m] + P["nuevos"][m], 1) for m in pu["meses24"]],
+               "org": [round(P["org"][m], 1) for m in pu["meses24"]],
+               "deposito": round(lq["depositos"]["usd"]["valor"] / tc), "fecha": lq["depositos"]["usd"]["fecha"],
+               "netas": lq["reservas_netas"]["valor"], "tasa": round(lq.get("tasa_usd") or 10, 1),
+               "desemb": round(sum(o["monto"] * o["nacion"] / 100 for o in lq["organismos"])),
+               "desemb_fuente": "; ".join(f"{o['nombre']}: {o['fuente']}" for o in lq["organismos"] if o["monto"])}
+    return {"hoy": hoy.isoformat(), "tc": tc, "items": items, "exacto": round(exacto / total * 100) if total else 0,
+            "curvas": es["curvas"], "rem": es.get("rem"), "techos": es.get("techos") or {},
+            "colchon": colchon, "ultima": sd.get("ultima_licitacion"), "usd": usd}
 
 
 ESTILOS = """
@@ -86,26 +129,38 @@ const HIST=(()=>{const m={L3:r5(pm('lecap')/tot*100/3),L6:r5(pm('lecap')/tot*100
 const PRE={hist:['Como el último año',HIST],corto:['Todo a 3 meses',{L3:100}],medio:['LECAP 6 y 12 meses',{L6:50,L12:50}],largo:['Alargar (12 y 24 meses)',{L12:30,B24:30,C24:40}],cer:['Más CER',{L6:30,C12:30,C24:40}]};
 let gen={roll:100,mix:{...HIST}};const exc={};let sel=-1;   // sel = -1: regla general; si no, el mes que se edita
 let colchon0=E.colchon?E.colchon.valor:0;
+const EU=E.usd;let U=EU?{roll:0,tasa:EU.tasa,compra:0,otros:0,des27:EU.desemb,des28:0,netas:EU.netas}:null;
+const anioDe=m=>Y0+Math.floor((M0+m)/12);
 const regla=m=>exc[m]||gen;
 function correr(){const MC=macro();
   const orig=Array(H).fill(0),detO=Array.from({length:H},()=>[]),nuevo=Array.from({length:H},()=>({})),detN=Array.from({length:H},()=>[]),despues={};
   for(const x of E.items){const m=mesDe(x.vto);if(m<0)continue;const pl=Math.max(0,(new Date(x.vto)-h0)/864e5/30.4);
-    const v=x.b*crece(x.t,tasa(x.t,Math.max(1,pl)),0,Math.round(pl),MC);   // valor de mercado de hoy llevado al vencimiento
+    const n=Math.round(pl),v=x.g==='tir'?x.b*crece(x.t,x.r,0,n,MC):x.g==='fijo'?x.b:x.g==='inf'?x.b*crece('cer',0,0,n,MC):x.g==='dev'?x.b*crece('dl',0,0,n,MC):x.b*crece(x.t,tasa(x.t,Math.max(1,pl)),0,n,MC);
     if(m<H){orig[m]+=v;detO[m].push([x.tk,v])}else despues.orig=(despues.orig||0)+v}
   let col=colchon0,interes=0,emit=0,plazoP=0;const filas=[];
   for(let m=0;m<H;m++){const nv=Object.values(nuevo[m]).reduce((a,b)=>a+b,0),vence=orig[m]+nv,R=regla(m),roll=vence*R.roll/100;
     const sw=Object.values(R.mix).reduce((a,b)=>a+b,0)||1;
     for(const [id,,t,pl] of INS){const w=(R.mix[id]||0)/sw;if(w<=0)continue;const q=roll*w,r=tasa(t,pl),v=q*crece(t,r,m,pl,MC);interes+=v-q;emit+=q;plazoP+=q*pl;
       if(m+pl<H){nuevo[m+pl][id]=(nuevo[m+pl][id]||0)+v;detN[m+pl].push([id,m,v])}else despues[id]=(despues[id]||0)+v}
-    col+=roll-vence;filas.push({m,orig:orig[m],nuevo:nv,vence,roll:R.roll,renueva:roll,col,exc:!!exc[m]})}
-  return {filas,nuevo,detO,detN,despues,interes,emit,plazo:emit?plazoP/emit:0,MC}}
+    col+=roll-vence;
+    // dólares que el Tesoro le compra al BCRA: se pagan con pesos del colchón (al dólar de ese mes)
+    if(U&&U.compra>0){const tcm=E.tc*Math.pow(1+MC.dev[0]/100,Math.min(m,12)/12)*(m>12?Math.pow(1+MC.dev[1]/100,(m-12)/12):1);col-=U.compra*tcm/1e6}
+    filas.push({m,orig:orig[m],nuevo:nv,vence,roll:R.roll,renueva:roll,col,exc:!!exc[m]})}
+  // ---- dólares ----
+  let fu=null;
+  if(U){let c=EU.deposito+U.otros,deuda=0;fu=[];
+    const n27=[...Array(H).keys()].filter(m=>anioDe(m)===2027).length||1,n28=[...Array(H).keys()].filter(m=>anioDe(m)===2028).length||1;
+    for(let m=0;m<H;m++){const priv=EU.priv[m]||0,org=EU.org[m]||0,ref=priv*U.roll/100,int=deuda*U.tasa/100/12;
+      const des=anioDe(m)===2027?U.des27/n27:anioDe(m)===2028?U.des28/n28:0;
+      deuda+=ref;c+=ref+des+U.compra-priv-org-int;fu.push({m,priv,org,ref,int,des,compra:U.compra,c})}}
+  return {filas,nuevo,detO,detN,despues,interes,emit,plazo:emit?plazoP/emit:0,MC,fu}}
 function dibujar(){const S=correr(),F=S.filas;
   // gráfico: lo que vence cada mes (lo que ya existía + lo emitido en la simulación, por instrumento) y el colchón
   const g=$('li-graf'),W=Math.max(g.clientWidth,320),Hh=W<600?250:300,ml=44,mr=10,mt=14,mb=26;
   const y1=Math.max(...F.map(f=>f.vence),...F.map(f=>f.col),1)*1.1,y0=Math.min(0,...F.map(f=>f.col))*1.1;
   const bw=(W-ml-mr)/H*.7,X=i=>ml+(i+.5)*(W-ml-mr)/H,Y=v=>mt+(y1-v)/(y1-y0)*(Hh-mt-mb);
   let s=`<svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Vencimientos en pesos por mes">`;
-  const paso=y1>80?20:y1>30?10:5;
+  const rgp=y1-y0,paso=rgp>160?40:rgp>80?20:rgp>30?10:5;
   for(let v=Math.ceil(y0/paso)*paso;v<=y1;v+=paso)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity="${v===0?.4:.08}"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${v}</text>`;
   F.forEach((f,i)=>{let a=0;const cap=[['orig','Lo que ya existía','#8a8a94',f.orig]].concat(INS.map(([id,n,,,c])=>[id,n,c,S.nuevo[i][id]||0]));
     const det=S.detO[i].sort((x,y)=>y[1]-x[1]),dn=S.detN[i];
@@ -128,8 +183,30 @@ function dibujar(){const S=correr(),F=S.filas;
   $('li-tabla').innerHTML='<tr><th>Mes</th><th class="n">Vence lo que ya existía</th><th class="n">Vence lo emitido en la simulación</th><th class="n">Total</th><th class="n">Se renueva (%)</th><th class="n">Se renueva</th><th class="n">Colchón al cierre</th></tr>'+
     F.map(f=>`<tr data-m="${f.m}" class="${f.m===sel?'sel':''} ${f.exc?'exc':''}"><td>${labL(f.m)}</td><td class="n">${nf(f.orig,1)}</td><td class="n">${nf(f.nuevo,1)}</td><td class="n"><b>${nf(f.vence,1)}</b></td><td class="n"><input type="number" data-roll="${f.m}" value="${f.roll}" min="0" max="200" step="5"></td><td class="n">${nf(f.renueva,1)}</td><td class="n ${f.col<0?'neg':''}">${nf(f.col,1)}</td></tr>`).join('')+
     `<tr><td colspan="7" style="color:var(--mut)">Después de ${labL(H-1)} vencen $ ${nf(Object.values(S.despues).reduce((a,b)=>a+b,0),1)} billones más (lo que ya existía y lo emitido a plazos largos).</td></tr>`;
-  $('li-macro').innerHTML=`Escenario ${esc==='rem'?'REM':'de mercado'}: inflación ${S.MC.inf.slice(0,2).map(v=>nf(v,0)+'%').join(' y ')} y devaluación ${S.MC.dev.slice(0,2).map(v=>nf(v,0)+'%').join(' y ')} en los próximos 2 años (para CER y dólar linked). Tasas de emisión: las de hoy de la curva para cada plazo (${INS.map(([id,,t,pl])=>id+' '+nf(tasa(t,pl),1)+'%').join(', ')}).`;
+  $('li-macro').innerHTML=`Lo que se paga al vencer: calculado con el precio y la TIR de cada bono, o con su tasa de emisión, para el ${E.exacto}% del monto; el resto (bonos sin precio, con cupones o a tasa variable), aproximado con la curva. Escenario ${esc==='rem'?'REM':'de mercado'}: inflación ${S.MC.inf.slice(0,2).map(v=>nf(v,0)+'%').join(' y ')} y devaluación ${S.MC.dev.slice(0,2).map(v=>nf(v,0)+'%').join(' y ')} en los próximos 2 años (para CER y dólar linked). Tasas de emisión: las de hoy de la curva para cada plazo (${INS.map(([id,,t,pl])=>id+' '+nf(tasa(t,pl),1)+'%').join(', ')}).`;
+  if(S.fu)dolares(S);
   window.DEUDA=window.DEUDA||{};DEUDA.lic={filas:F.map(f=>[labL(f.m),+f.orig.toFixed(2),+f.nuevo.toFixed(2),+f.vence.toFixed(2),f.roll,+f.renueva.toFixed(2),+f.col.toFixed(2)]),gen:{...gen,mix:{...gen.mix}},exc:JSON.parse(JSON.stringify(exc))}}
+function dolares(S){const F=S.fu,g=$('li-graf-usd'),W=Math.max(g.clientWidth,320),Hh=W<600?230:270,ml=50,mr=10,mt=14,mb=26;
+  const y1=Math.max(...F.map(f=>f.priv+f.org+f.int),...F.map(f=>f.c),1)*1.1,y0=Math.min(0,...F.map(f=>f.c))*1.1;
+  const bw=(W-ml-mr)/H*.7,X=i=>ml+(i+.5)*(W-ml-mr)/H,Y=v=>mt+(y1-v)/(y1-y0)*(Hh-mt-mb);
+  let s=`<svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Pagos en dólares y colchón por mes">`;
+  const rg=y1-y0,paso=rg>40000?10000:rg>16000?4000:rg>8000?2000:rg>3000?1000:500;
+  for(let v=Math.ceil(y0/paso)*paso;v<=y1;v+=paso)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity="${v===0?.4:.08}"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${nf(v/1000,1)}</text>`;
+  F.forEach((f,i)=>{let a=0;const th=`<b>${labL(i)}</b><table><tr><td>Bonos con privados (Globales, Bonares, AO27…)</td><td>US$ ${nf(f.priv,0)} M</td></tr><tr><td>Organismos (FMI, BID, Banco Mundial…)</td><td>US$ ${nf(f.org,0)} M</td></tr>`+
+      (f.int?`<tr><td>Intereses del bono nuevo</td><td>US$ ${nf(f.int,0)} M</td></tr>`:'')+`<tr><td colspan="2"><b>Entra</b></td></tr><tr><td>Refinanciado con un bono nuevo</td><td>US$ ${nf(f.ref,0)} M</td></tr><tr><td>Desembolsos de organismos</td><td>US$ ${nf(f.des,0)} M</td></tr><tr><td>Compras al BCRA</td><td>US$ ${nf(f.compra,0)} M</td></tr></table>Colchón al cierre: <b>US$ ${nf(f.c,0)} M</b>`;
+    s+=`<g data-tip="${at(th)}"><rect x="${X(i)-bw/2-2}" y="${mt}" width="${bw+4}" height="${Hh-mt-mb}" fill="transparent"/>`;
+    [[f.priv,'#1f5fa8'],[f.org,'#b45309'],[f.int,'#7b3fa0']].forEach(([v,c])=>{if(v<=0)return;s+=`<rect x="${X(i)-bw/2}" y="${Y(a+v)}" width="${bw}" height="${Y(a)-Y(a+v)}" fill="${c}" opacity=".9"/>`;a+=v});
+    s+=`</g>`;if(i%(W<600?3:2)===0)s+=`<text x="${X(i)}" y="${Hh-8}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${lab(i)}</text>`});
+  s+=`<polyline fill="none" stroke="var(--pierde)" stroke-width="2.2" points="${F.map((f,i)=>X(i)+','+Y(f.c)).join(' ')}"/>`;
+  g.innerHTML=s+'</svg>';
+  const p12=F.slice(0,12).reduce((a,f)=>a+f.priv,0),o12=F.slice(0,12).reduce((a,f)=>a+f.org,0),min=F.reduce((a,f)=>f.c<a.c?f:a,F[0]);
+  const liq=EU.deposito+U.otros+U.netas,r=p12/Math.max(1,liq),nv=r<1?['Fuera de la zona','#2f8a4e']:r<2?['En la zona de vulnerabilidad','#c98a00']:['Muy expuesto','#c8321e'];
+  $('li-kpis-usd').innerHTML=`<div class="kpi"><small>Pagos en 12 meses</small><b>US$ ${nf((p12+o12)/1000,1)} mil M</b><span>${nf(p12/1000,1)} a bonistas y ${nf(o12/1000,1)} a organismos</span></div>`+
+    `<div class="kpi"><small>Colchón más bajo</small><b class="${min.c<0?'neg':''}">US$ ${nf(min.c/1000,1)} mil M</b><span>en ${labL(min.m)}${min.c<0?': faltan dólares, habría que usar reservas del BCRA':''}; hoy US$ ${nf((EU.deposito+U.otros)/1000,1)} mil M</span></div>`+
+    `<div class="kpi"><small>¿Puede haber una corrida?</small><b style="color:${nv[1]}">${nv[0]}</b><span>a bonistas vence ${nf(r,1)} veces los dólares propios (colchón + reservas netas de US$ ${nf(U.netas/1000,1)} mil M): Cole y Kehoe</span></div>`;
+  $('li-tabla-usd').innerHTML='<tr><th>Mes</th><th class="n">Bonistas</th><th class="n">Organismos</th><th class="n">Intereses bono nuevo</th><th class="n">Refinanciado</th><th class="n">Desembolsos</th><th class="n">Compras al BCRA</th><th class="n">Colchón al cierre</th></tr>'+
+    F.map(f=>`<tr><td>${labL(f.m)}</td><td class="n">${nf(f.priv,0)}</td><td class="n">${nf(f.org,0)}</td><td class="n">${nf(f.int,0)}</td><td class="n">${nf(f.ref,0)}</td><td class="n">${nf(f.des,0)}</td><td class="n">${nf(f.compra,0)}</td><td class="n ${f.c<0?'neg':''}">${nf(f.c,0)}</td></tr>`).join('');
+  window.DEUDA=window.DEUDA||{};DEUDA.licUSD=F.map(f=>[labL(f.m),f.priv,f.org,+f.int.toFixed(1),+f.ref.toFixed(1),+f.des.toFixed(1),f.compra,+f.c.toFixed(1)])}
 function panel(){const R=sel<0?gen:(exc[sel]||gen),es=sel>=0&&exc[sel];
   $('li-quien').innerHTML=sel<0?`<span>Estás cambiando la <b>regla general</b> (todos los meses sin excepción)</span>`:
     `<span>Estás cambiando <b>${labL(sel)}</b></span>${es?'<span class="exc">excepción</span> <button type="button" class="chip" data-acc="quitar">Volver a la regla general</button>':'<small style="opacity:.75">(por ahora usa la regla general: si cambiás algo, queda como excepción)</small>'} <button type="button" class="chip" data-acc="gen">Editar la regla general</button>`;
@@ -142,12 +219,13 @@ const raiz=$('li');
 $('li-ctr').innerHTML=`<label>Se renueva <output id="li-roll-o"></output><input type="range" id="li-roll" min="0" max="150" step="5"><small>% de lo que vence; más de 100% suma pesos al colchón</small></label>`+
   INS.map(([id,n,t,pl])=>`<label>${n} <output id="li-${id}-o"></output><input type="range" id="li-${id}" min="0" max="100" step="5"><small>hoy ${nf(tasa(t,pl),1)}%${t==='cer'?' + CER':t==='dl'?' + dólar':' anual'}</small></label>`).join('');
 $('li-pre').innerHTML='<span>Probá:</span>'+Object.entries(PRE).map(([k,[n]])=>`<button type="button" class="chip" data-pre="${k}">${n}</button>`).join('');
-raiz.addEventListener('input',e=>{const id=e.target.id||'';if(id==='li-roll')editar(R=>R.roll=+e.target.value);else if(id.startsWith('li-')&&INS.some(x=>'li-'+x[0]===id))editar(R=>R.mix[id.slice(3)]=+e.target.value);else if(id==='li-col'){colchon0=+e.target.value||0;dibujar()}});
+raiz.addEventListener('input',e=>{const id=e.target.id||'';if(U&&e.target.dataset.u){U[e.target.dataset.u]=+e.target.value||0;const o=$('li-u-'+e.target.dataset.u+'-o');if(o)o.textContent=e.target.value+(e.target.dataset.u==='roll'?'%':'');dibujar();return}if(id==='li-roll')editar(R=>R.roll=+e.target.value);else if(id.startsWith('li-')&&INS.some(x=>'li-'+x[0]===id))editar(R=>R.mix[id.slice(3)]=+e.target.value);else if(id==='li-col'){colchon0=+e.target.value||0;dibujar()}});
 raiz.addEventListener('change',e=>{const m=e.target.dataset.roll;if(m!=null){sel=+m;editar(R=>R.roll=+e.target.value||0)}});
-raiz.addEventListener('click',e=>{const b=e.target.closest('[data-pre],[data-acc],[data-esc],g[data-m],tr[data-m]');if(!b||e.target.tagName==='INPUT')return;
+raiz.addEventListener('click',e=>{const b=e.target.closest('[data-pre],[data-acc],[data-esc],[data-vis],g[data-m],tr[data-m]');if(!b||e.target.tagName==='INPUT')return;
   if(b.dataset.pre){editar(R=>R.mix={...PRE[b.dataset.pre][1]})}
   else if(b.dataset.acc==='quitar'){delete exc[sel];panel();dibujar()}
   else if(b.dataset.acc==='gen'){sel=-1;panel();dibujar()}
+  else if(b.dataset.vis){raiz.querySelectorAll('[data-vis]').forEach(c=>c.classList.toggle('on',c===b));$('li-pes').hidden=b.dataset.vis!=='pes';$('li-usd').hidden=b.dataset.vis!=='usd';dibujar()}
   else if(b.dataset.esc){esc=b.dataset.esc;raiz.querySelectorAll('[data-esc]').forEach(c=>c.classList.toggle('on',c===b));dibujar()}
   else {sel=+b.dataset.m;panel();dibujar();$('li-quien').scrollIntoView({block:'nearest',behavior:'smooth'})}});
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(dibujar,150)});
@@ -159,12 +237,17 @@ def seccion(datos: dict | None) -> str:
     if not datos:
         return ""
     c = datos.get("colchon") or {"valor": 0, "fecha": "–"}
-    return f"""<style>{ESTILOS}</style><section class="card" id="licitaciones"><div class="eti">Licitaciones</div><h2>Simulador de licitaciones en pesos, mes a mes</h2>
-<p class="lead">Decidí cuánto se renueva de lo que vence cada mes y con qué instrumentos. Lo que emitís vuelve a vencer cuando corresponde según su plazo, con sus intereses, y ahí decidís de nuevo.</p>
+    u = datos.get("usd") or {"tasa": 10, "desemb": 0, "netas": 8000, "fecha": "–", "desemb_fuente": ""}
+    tasa, des, netas, desf = u["tasa"], u["desemb"], u["netas"], u["desemb_fuente"] or "sin anuncios cargados"
+    fusd = u["fecha"][8:10] + "/" + u["fecha"][5:7] if len(u["fecha"]) >= 10 else '–'
+    return f"""<style>{ESTILOS}</style><section class="card" id="licitaciones"><div class="eti">Licitaciones</div><h2>¿Cómo se paga lo que vence? Simulador mes a mes</h2>
+<p class="lead">Los próximos 24 meses, en pesos y en dólares. Decidí cuánto se renueva de lo que vence y con qué: lo que emitís vuelve a vencer cuando corresponde, con sus intereses, y ahí decidís de nuevo. Lo que no se renueva sale del colchón.</p>
 <div id="li">
 <div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Armá una regla general (cuánto se renueva y con qué). Para cambiar un mes en particular, tocá su barra o su fila: queda como excepción.</span></div><div><i>→</i><span><b>Qué ves</b>Qué vence cada mes (gris: lo que ya existe; colores: lo que emitiste vos), cómo se va moviendo el colchón de pesos (línea roja) y si en algún mes no alcanza.</span></div></div>
 <div class="fila"><span>Escenario:</span><button type="button" class="chip on" data-esc="mercado">Mercado</button><button type="button" class="chip" data-esc="rem">REM</button>
 <label style="font-size:12.5px">Colchón de partida: $ <input type="number" id="li-col" value="{c['valor']}" step=".5" style="width:70px"> billones <small style="opacity:.7">(depósitos del Tesoro en el BCRA al {c['fecha'][8:10]}/{c['fecha'][5:7]})</small></label></div>
+<div class="fila"><span>Ver:</span><button type="button" class="chip on" data-vis="pes">Pesos</button><button type="button" class="chip" data-vis="usd">Dólares</button></div>
+<div id="li-pes">
 <div class="edita" id="li-quien"></div>
 <div class="fila" id="li-pre"></div>
 <div class="ctr" id="li-ctr"></div>
@@ -174,8 +257,24 @@ def seccion(datos: dict | None) -> str:
 <div id="li-graf"></div>
 <p class="ds-ref" id="li-macro"></p>
 <details class="detalle" open><summary>Mes a mes (podés cambiar el % de cada mes en la tabla)</summary><div class="tabla"><table id="li-tabla"></table></div></details>
+</div>
+<div id="li-usd" hidden>
+<div class="ctr"><label>Se refinancia con un bono nuevo <output id="li-u-roll-o">0%</output><input type="range" data-u="roll" min="0" max="100" step="5" value="0"><small>% de lo que se paga a bonistas; el resto sale del colchón</small></label>
+<label>Tasa del bono nuevo (%)<input type="number" data-u="tasa" value="{tasa}" step=".5"><small>riesgo país + Treasury de hoy; intereses mensuales</small></label>
+<label>Desembolsos de organismos 2027 (US$ M)<input type="number" data-u="des27" value="{des}" step="250"><small>parte de la Nación; repartido en el año</small></label>
+<label>Desembolsos 2028 (US$ M)<input type="number" data-u="des28" value="0" step="250"><small>completar si hay anuncios</small></label>
+<label>Compras al BCRA por mes (US$ M)<input type="number" data-u="compra" value="0" step="100"><small>se pagan con pesos del colchón de pesos</small></label>
+<label>Otros dólares del Tesoro (US$ M)<input type="number" data-u="otros" value="0" step="250"><small>fuera de la cuenta en el BCRA (Banco Nación)</small></label>
+<label>Reservas netas (US$ M)<input type="number" data-u="netas" value="{netas}" step="500"><small>solo para medir la vulnerabilidad; el BCRA no las publica</small></label></div>
+<div class="kpis" id="li-kpis-usd"></div>
+<div class="ley"><span><i style="background:#1f5fa8"></i>Bonistas</span><span><i style="background:#b45309"></i>Organismos</span><span><i style="background:#7b3fa0"></i>Intereses del bono nuevo</span><span><i style="background:var(--pierde);height:3px"></i>Colchón (depósitos del Tesoro en dólares)</span><span>· miles de millones de US$</span></div>
+<div id="li-graf-usd"></div>
+<details class="detalle"><summary>Mes a mes, en millones de US$</summary><div class="tabla"><table id="li-tabla-usd"></table></div></details>
+</div>
 <p class="mut">Vencimientos: stock al día en pesos, CER y dólar linked sin la deuda dentro del Estado (Secretaría de Finanzas y comunicados de licitación hasta el {datos.get('ultima') or '–'}). El stock está a valor de mercado de hoy; para saber cuánto se paga al vencer se lo lleva a esa fecha con la tasa de la curva para su plazo (y la inflación o la devaluación del escenario en CER y dólar linked): es una aproximación.
 Lo que se emite: cada mes, lo que vence por el % que se renueva, repartido según la mezcla, a la tasa de hoy de la curva para ese plazo (tasa fija: LECAP y BONCAP; CER: tasa real + inflación; dólar linked: tasa + devaluación). Vuelve a vencer al cumplir el plazo, con sus intereses. Las LECAP pagan todo al vencer (capitalizan).
-Colchón: depósitos del Tesoro en pesos en el BCRA; baja con lo que no se renueva y sube si se renueva más de lo que vence. No incluye el superávit primario, los cupones de BONCAP y CER antes del vencimiento, ni las compras de dólares del Tesoro. Las tasas de emisión no cambian con lo que se emite; en la realidad, emitir mucho de un plazo sube su tasa.</p>
+Dólares: pagos de capital e intereses de los bonos con privados bono por bono y perfil oficial de organismos (si falta el dato, el del mismo mes de años anteriores); colchón: depósitos del Tesoro en dólares en el BCRA al {fusd}. Desembolsos: {desf}. El bono nuevo paga intereses todos los meses y no vence dentro de los 24 meses.
+Zona de vulnerabilidad (Cole y Kehoe 2000): lo que vence con bonistas en 12 meses contra los dólares propios (colchón + reservas netas); si es más, una corrida es posible aunque nada cambie. Dice cuándo es posible, no si va a pasar.
+Colchón de pesos: depósitos del Tesoro en pesos en el BCRA; baja con lo que no se renueva y sube si se renueva más de lo que vence. No incluye el superávit primario, los cupones de BONCAP y CER antes del vencimiento, ni las compras de dólares del Tesoro. Las tasas de emisión no cambian con lo que se emite; en la realidad, emitir mucho de un plazo sube su tasa.</p>
 </div>
 <script type="application/json" id="li-datos">{json.dumps(datos, ensure_ascii=False)}</script>{SCRIPT}</section>"""

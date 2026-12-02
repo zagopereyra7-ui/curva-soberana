@@ -47,6 +47,7 @@ ESTILOS = """
 .resumen h2{font-size:15px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.06em;color:var(--acento)}
 .resumen ul{margin:0;padding-left:18px}.resumen li{margin:5px 0;font-size:14.5px;line-height:1.5}
 details.nota{margin-top:14px}
+#proyeccion .fila:has([data-a]),#proyeccion #ds-abctl,#proyeccion details.mas,#proyeccion h3:has(+#ds-venc-txt),#proyeccion #ds-venc-txt,#proyeccion .ley:has(+#ds-venc),#proyeccion #ds-venc{display:none!important}
 #informe{display:none}
 @media print{body.imprimiendo>*:not(#informe){display:none!important}body.imprimiendo #informe{display:block;font:10.5px/1.4 Inter,Arial,sans-serif;color:#111}
 #informe h1{font-size:16px;margin:0 0 2px}#informe h2{font-size:12.5px;margin:10px 0 3px}#informe p{margin:3px 0}#informe .m{color:#555;font-size:9.5px}
@@ -244,7 +245,7 @@ Rollover: no se calcula, porque los comunicados no informan todo lo que vencía 
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}{SO_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#licitaciones">Licitaciones</a><a href="#estrategia">Estrategia</a><a href="#sostenibilidad">Proyección y estrés</a><a href="#exportar">Exportar</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#licitaciones"><b>Simulador</b></a><a href="#proyeccion">Sostenibilidad</a><a href="#exportar">Exportar</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>
@@ -301,7 +302,7 @@ Año a año: capital (cuadro A.3.7), incluida la deuda dentro del Estado. Todo a
 <section class="card" id="exportar"><div class="eti">Exportar</div><h2>Llevate el escenario</h2>
 <p class="lead">Bajá todo lo que estás viendo, con tus supuestos de ahora, a Excel, o armá un informe de una página para imprimir o guardar en PDF.</p>
 <div class="filtros"><button type="button" class="boton" id="ex-xls">Bajar a Excel (todas las tablas)</button><button type="button" class="boton" id="ex-pdf">Informe de una página (PDF)</button></div>
-<p class="mut">El Excel trae una hoja por tabla: supuestos, proyección año por año, pruebas de estrés, estrategias, liquidez, indicadores de riesgo e instrumentos. El informe se abre en la ventana de impresión: elegí "Guardar como PDF". Ambos usan los valores que tengas cargados en cada herramienta en este momento.</p></section>
+<p class="mut">El Excel trae una hoja por tabla: el simulador mes a mes (pesos y dólares), supuestos y proyección año por año, pruebas de estrés, indicadores de riesgo e instrumentos. El informe se abre en la ventana de impresión: elegí "Guardar como PDF". Ambos usan los valores que tengas cargados en cada herramienta en este momento.</p></section>
 <div id="informe" aria-hidden="true"></div>
 <script>addEventListener('DOMContentLoaded',()=>{{
 const $=id=>document.getElementById(id),D=JSON.parse($('dp-datos').textContent);
@@ -317,6 +318,7 @@ $('ex-xls').onclick=()=>{{const X=window.DEUDA||{{}},hojas=[];
     hojas.push(hoja('Proyeccion',[['Año','Total % PIB','Privados','Organismos internacionales','Estado / otros']].concat(p.filas)))}}
   if(X.estres)hojas.push(hoja('Estres',[['Prueba','Deuda máxima 10 años','Deuda final','Necesidades de financiamiento máx. 3 años']].concat(X.estres.filas.map(f=>[f.n,+f.max.toFixed(1),+f.fin.toFixed(1),+f.nbf.toFixed(1)]))));
   if(X.estr)hojas.push(hoja('Estrategias',[['Estrategia','Costo % PIB/año','Riesgo de costo','Deuda al final % PIB','% moneda extranjera','% CER','% vence 12 meses','Vida promedio','% colocado como se quería']].concat(X.estr.filas.map(f=>[f.n,+f.costo.toFixed(2),+f.riesgo.toFixed(2),+f.deuda.toFixed(1),+f.fx.toFixed(1),+f.cer.toFixed(1),+f.v12.toFixed(1),+f.vida.toFixed(2),+f.ok.toFixed(0)])).concat([[],['Mezcla de tu estrategia (%)']]).concat(Object.entries(X.estr.mix))));
+  if(X.licUSD)hojas.push(hoja('Simulador dolares',[['Mes','Bonistas (US$ M)','Organismos','Intereses bono nuevo','Refinanciado','Desembolsos','Compras al BCRA','Colchón al cierre']].concat(X.licUSD)));
   if(X.lic)hojas.push(hoja('Licitaciones',[['Mes','Vence lo que ya existía (billones $)','Vence lo emitido en la simulación','Total','Se renueva %','Se renueva','Colchón al cierre']].concat(X.lic.filas)));
   if(X.liq)hojas.push(hoja('Liquidez',[['Concepto','Mill. US$']].concat(X.liq.detalle.map(([n,v])=>[n,Math.round(v)])).concat([['Total que sale',Math.round(X.liq.usos)],['Total que entra',Math.round(X.liq.fuentes)],['Falta (si es positivo)',Math.round(X.liq.brecha)],['Reservas netas supuestas',X.liq.netas],['Reservas brutas',X.liq.brutas]])));
   hojas.push(hoja('Indicadores',filasDOM('.ind')));
@@ -398,14 +400,15 @@ def escribir(sim: dict | None, so: dict | None) -> None:
         print("liquidez:", e)
     try:
         import licitaciones as LI
-        est = LI.seccion(LI.exportar(sd, esd, lqd)) + est
+        est = LI.seccion(LI.exportar(sd, esd, lqd, d))   # el simulador reemplaza a Estrategia y Liquidez (quedan en el código)
+        lq = ""
     except Exception as e:  # noqa: BLE001
         print("licitaciones:", e)
     pr = ""
     try:
         import sostenibilidad as SOS
         if so:
-            pr = '<section class="card" id="proyeccion"><div class="eti">Proyección y estrés</div>' + SOS.seccion(so) + "</section>"
+            pr = '<section class="card" id="proyeccion"><div class="eti">Sostenibilidad</div>' + SOS.seccion(so) + "</section>"
     except Exception as e:  # noqa: BLE001
         print("proyección:", e)
     pagina = html(d, est, sd, lq, pr)

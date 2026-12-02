@@ -86,6 +86,8 @@ def calcular(sim: dict, xlsx: Path, reservas: dict | None) -> dict | None:
     hoy = date.today()
     meses = [f"{hoy.year + (hoy.month - 1 + k) // 12}-{(hoy.month - 1 + k) % 12 + 1:02d}" for k in range(12)]
     pagos = {g: {m: 0.0 for m in meses} for g in ("gb", "nuevos", "org")}
+    meses24 = [f"{hoy.year + (hoy.month - 1 + k) // 12}-{(hoy.month - 1 + k) % 12 + 1:02d}" for k in range(24)]
+    pagos24 = {g: {m: 0.0 for m in meses24} for g in ("gb", "nuevos", "org")}   # para el simulador de licitaciones
     anual2027 = {"gb": 0.0, "nuevos": 0.0}
     for b in bonos:
         fl = flujos.get(b["ticker"])
@@ -97,12 +99,17 @@ def calcular(sim: dict, xlsx: Path, reservas: dict | None) -> dict | None:
             monto = b["residual"] * (i + am) / resto
             if f[:7] in pagos[b["grupo"]]:
                 pagos[b["grupo"]][f[:7]] += monto
+            if f[:7] in pagos24[b["grupo"]]:
+                pagos24[b["grupo"]][f[:7]] += monto
             if f[:4] == "2027":
                 anual2027[b["grupo"]] += monto
     for m in meses:                                         # organismos: dato oficial o el mismo mes del año anterior
         prev = f"{int(m[:4]) - 1}{m[4:]}"
         pagos["org"][m] = org.get(m, org.get(prev, 0.0))
-    return {"meses": meses, "pagos": pagos, "anual2027": anual2027, "reservas": reservas, "notas": notas, "fuente": xlsx.name}
+    for m in meses24:
+        prev, prev2 = f"{int(m[:4]) - 1}{m[4:]}", f"{int(m[:4]) - 2}{m[4:]}"
+        pagos24["org"][m] = org.get(m, org.get(prev, org.get(prev2, 0.0)))
+    return {"meses": meses, "pagos": pagos, "meses24": meses24, "pagos24": pagos24, "anual2027": anual2027, "reservas": reservas, "notas": notas, "fuente": xlsx.name}
 
 
 ESTILOS = """

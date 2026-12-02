@@ -139,7 +139,12 @@ def armar(dd: dict, sim: dict | None) -> dict:
         else:
             valor = x["vno_circ"] * (precio / 100 if precio else 1) / tc_hoy
         stock.append({"ticker": tk, "nombre": x["nombre"], "moneda": nombres[x["moneda"]], "vto": x["vto"], "usd_hoy": round(valor, 1),
-                      "dentro_del_estado": False, "fuente": f"licitación del {x['fecha_dato'][8:10]}/{x['fecha_dato'][5:7]}", "vno": x["vno_circ"]})
+                      "dentro_del_estado": False, "fuente": f"licitación del {x['fecha_dato'][8:10]}/{x['fecha_dato'][5:7]}", "vno": x["vno_circ"],
+                      "emision": (emision.get(tk) or (None, None))[0], "tem": (emision.get(tk) or (None, None))[1], "tipo": x["moneda"]})
+    for s in stock:                                # TIR de mercado de hoy (para saber cuánto se paga al vencer)
+        a = act.get(s["ticker"])
+        if a and a.get("tir") is not None:
+            s["tir"] = a["tir"]
     stock.sort(key=lambda s: s["vto"])
 
     # 3) demanda de cada licitación (ofertado contra adjudicado). El rollover NO se calcula: los comunicados no traen
