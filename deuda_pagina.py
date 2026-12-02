@@ -102,7 +102,7 @@ def _serie(h, patron):
     return hoy, (anual[-1][1] if anual else None)
 
 
-def html(d: dict, estrategia: str = "") -> str:
+def html(d: dict, estrategia: str = "", sd: dict | None = None) -> str:
     a = d["acreedores"]
     pib_usd = a["total"][0] / a["total"][1] * 100
     h = d["historia"]
@@ -167,6 +167,40 @@ def html(d: dict, estrategia: str = "") -> str:
     vfilas = "".join(f'<tr><td>{"2.º sem. " + x if i == 0 else x}</td><td class="n">{_n(pes[i] if i < len(pes) else 0, 1)}</td><td class="n">{_n(fx[i] if i < len(fx) else 0, 1)}</td>'
                      f'<td class="n"><b>{_n((pes[i] if i < len(pes) else 0) + (fx[i] if i < len(fx) else 0), 1)}</b></td></tr>' for i, x in enumerate(anios))
     datos = {k: d[k] for k in ("instrumentos", "historia", "acreedores", "pagos_usd") if k in d}
+    # ---- el día a día: calendario de 90 días, demanda de las licitaciones y stock al día (stock_diario.py) ----
+    dia = ""
+    if sd:
+        tc = sd["tc_hoy"]
+        en_pesos = lambda c: c["moneda"] not in ("Dólares", "Euros", "Yenes")
+        filas_cal = "".join(
+            f'<tr><td>{c["fecha"][8:10]}/{c["fecha"][5:7]}</td><td>{c["que"]}</td><td>{c["moneda"]}</td>'
+            f'<td class="n">{"$ " + _n(c["usd"] * tc / 1e6, 2) + " billones" if en_pesos(c) else "US$ " + _n(c["usd"], 0) + " M"}</td><td class="n">{_n(c["usd"], 0)}</td></tr>'
+            for c in sd["calendario"])
+        tot_p = sum(c["usd"] for c in sd["calendario"] if en_pesos(c))
+        tot_d = sum(c["usd"] for c in sd["calendario"] if not en_pesos(c))
+        filas_dem = "".join(
+            f'<tr><td>{x["fecha"][8:10]}/{x["fecha"][5:7]}/{x["fecha"][2:4]}</td><td class="n">$ {_n(x["ofertado"] / 1e6, 2)}</td><td class="n">$ {_n(x["adjudicado"] / 1e6, 2)}</td>'
+            f'<td class="n"><b style="color:var({"--pierde" if x["cobertura"] < 1.15 else "--fg"})">{_n(x["cobertura"], 2)}</b></td><td class="mut">{", ".join(x["instrumentos"][:6])}</td></tr>'
+            for x in reversed(sd["demanda"][-8:]))
+        mon = {}
+        for x in sd["stock"]:
+            if not x["dentro_del_estado"]:
+                k = "Moneda extranjera" if x["moneda"] in ("Dólares", "Euros", "Yenes") else x["moneda"]
+                mon[k] = mon.get(k, 0) + x["usd_hoy"]
+        filas_st = "".join(f'<tr><td>{k}</td><td class="n">{_n(v / 1000, 1)}</td><td class="n">{_n(v / pib_usd * 100, 1)}%</td></tr>' for k, v in sorted(mon.items(), key=lambda kv: -kv[1]))
+        n_lic = sum(1 for x in sd["stock"] if x["fuente"].startswith("licitación"))
+        dia = f"""<section class="card" id="dia"><div class="eti">El día a día</div><h2>Lo que viene: los próximos 90 días</h2>
+<p class="lead">Qué vence y qué hay que pagar hasta el {(date.fromisoformat(sd["hoy"]) + __import__("datetime").timedelta(days=90)).strftime("%d/%m/%Y")}, con el stock actualizado con las licitaciones (la última, del {sd["ultima_licitacion"][8:10]}/{sd["ultima_licitacion"][5:7]}).</p>
+<div class="kpis"><div class="kpi"><small>Vence en pesos en 90 días</small><b>$ {_n(tot_p * tc / 1e6, 1)} billones</b><span>US$ {_n(tot_p / 1000, 1)} mil millones; se renueva en las licitaciones</span></div>
+<div class="kpi"><small>Hay que pagar en dólares en 90 días</small><b>US$ {_n(tot_d / 1000, 1)} mil M</b><span>bonos en dólares con privados (sin organismos)</span></div></div>
+<div class="tabla-scroll" style="max-height:360px"><table><tr><th>Fecha</th><th>Qué</th><th>Moneda</th><th class="n">Monto</th><th class="n">Mill. US$</th></tr>{filas_cal}</table></div>
+<h3>Cómo vienen las licitaciones: demanda</h3>
+<div class="tabla"><table><tr><th>Licitación</th><th class="n">Ofertado (billones)</th><th class="n">Adjudicado (billones)</th><th class="n">Ofertas por cada $ adjudicado</th><th>Instrumentos</th></tr>{filas_dem}</table></div>
+<h3>Títulos y letras al día, por moneda (sin la deuda dentro del Estado)</h3>
+<div class="tabla"><table><tr><th>Moneda</th><th class="n">Mil millones de US$</th><th class="n">% del PIB</th></tr>{filas_st}</table></div>
+<p class="mut">Stock al día: el oficial de la Secretaría de Finanzas al {d.get("periodo", "")}, actualizado con el "valor nominal en circulación" que publica cada comunicado de licitación ({n_lic} instrumentos tomados de las licitaciones; {sd["comunicados"]} comunicados leídos). Montos en pesos a dólares al A3500 de hoy ($ {_n(tc, 2)}); valor de mercado cuando el instrumento cotiza.
+No incluye canjes ni rescates posteriores a la última licitación, ni préstamos de organismos. Demanda: valor efectivo ofertado contra adjudicado de cada licitación (en rojo, menos de 1,15: poca demanda de sobra).
+Rollover: no se calcula, porque los comunicados no informan todo lo que vencía en cada licitación (canjes, rescates, instrumentos de otras licitaciones) y la estimación no cerraba contra el dato publicado por el mercado.</p></section>"""
     from pagina import ESTILO_UX, SCRIPT_UX   # mismos colores y tema claro/oscuro que la página de bonos
     from estrategia import ESTILOS as ES_EST
     from sostenibilidad import ESTILOS as _so  # noqa: F401
@@ -177,7 +211,7 @@ def html(d: dict, estrategia: str = "") -> str:
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{ESTILOS}{ES_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="index.html#publicas">Proyección</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="index.html#publicas">Proyección</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>
@@ -192,6 +226,7 @@ def html(d: dict, estrategia: str = "") -> str:
 <p class="cascada"><b>De una medida a la otra:</b> deuda bruta <b>{_n(a["total"][1])}%</b> → menos la deuda con el BCRA ({_n(a["total"][1] - cons)} pp) → <b>Tesoro + BCRA {_n(cons)}%</b> → menos la deuda con el FGS, el Banco Nación y otros organismos del Estado ({_n(cons - neta)} pp) → <b>con privados y organismos internacionales {_n(neta)}%</b>.
 "Organismos internacionales" son el FMI, el BID, el Banco Mundial y otros; "organismos del Estado" son el BCRA, el FGS de la ANSES, el Banco Nación y otros entes públicos.</p></div>
 
+{dia}
 <section class="card" id="hoy"><div class="eti">La deuda hoy</div><h2>Con quién y en qué moneda</h2>
 <p class="lead">Quién tiene la deuda y en qué moneda está. Todo expresado en dólares, también la deuda en pesos.</p>
 <h3>Por acreedor</h3>{barra(colA, sum(x for _, x, _ in colA))}
@@ -245,5 +280,11 @@ def escribir(sim: dict | None, so: dict | None) -> None:
         est = ES.seccion(ES.exportar(sim, d))
     except Exception as e:  # noqa: BLE001
         print("estrategia:", e)
-    (BASE / "docs" / "deuda.html").write_text(html(d, est), encoding="utf-8")
+    sd = None
+    try:
+        import stock_diario as SD
+        sd = SD.armar(d, sim)
+    except Exception as e:  # noqa: BLE001
+        print("stock diario:", e)
+    (BASE / "docs" / "deuda.html").write_text(html(d, est, sd), encoding="utf-8")
     print("página: deuda.html")
