@@ -321,7 +321,7 @@ const acum=(v,st)=>{const o=[];let a=0;for(let t=0;t<=N;t++){a+=(v[t]||0);o.push
 const renovPe=acum(vPe,stockPe), renovFx=acum(vFx,stockFx);
 const sup0=M.superavit?M.superavit.valor:1.5, pibPesos=M.superavit?M.superavit.pib_pesos_millones:null;
 const G_HIST=2.2;   // crecimiento real promedio 2004-2025 (EMAE)
-const base={g:G_HIST,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1),imulti:+HOY.multi.toFixed(1),beta:5,umbral:55,ps:0,sorp:0};
+const base={g:G_HIST,pb:+sup0.toFixed(1),iusd:+MKT.usd.toFixed(1),dq:0,rp:+MKT.pesos.toFixed(1),rcer:+MKT.cer.toFixed(1),imulti:+HOY.multi.toFixed(1),beta:5,umbral:55,ps:0,sorp:0,reac:0,efx:0};
 const ESC={base:['Mercado de hoy',{}],crisis:['Salto del dólar',{dq:40,g:2}],fuerte:['Crecimiento fuerte',{g:5,iusd:Math.max(6,+MKT.usd.toFixed(1)-3)}],
   sin:['Sin superávit',{pb:0}],barata:['Vuelve a financiarse barato',{iusd:7,rp:2}],parada:['Parada súbita (2 años sin financiamiento en dólares)',{ps:2,dq:40}]};
 let st={...base}, vista='bruta', abanico=false;
@@ -334,7 +334,11 @@ function proyectar(s,pbO,sh){
   const m0=mercado(), out=[[anio0,tot(),P.fx+P.cer+P.pe,Mu,est()]];
   for(let t=1;t<=N;t++){const w=renovFx[t-1]??1, wp=renovPe[t-1]??1, e=sh?sh[t-1]:null;
     const parada=s.ps>0&&t<=s.ps;   // parada súbita: nadie presta dólares; el PIB cae el primer año
-    const g=(s.g+(e?e.g:0)+(parada?(t===1?-5:-1):0))/100, dq=(t===1?s.dq/100:0)+(e?e.dq/100:0), pb=(pbO??s.pb)+(e?e.pb:0);
+    // reacción fiscal (Bohn): el superávit sube reac pp por cada 10 puntos de deuda con privados y organismos por encima de la de hoy;
+    // por encima de la zona de riesgo ya no sube más (fatiga fiscal, Ghosh y otros 2013). Tope: ±3 pp.
+    const reacF=s.reac?Math.max(-3,Math.min(3,s.reac*(Math.min(mercado(),s.umbral)-m0)/10)):0;
+    // efecto balance (Eichengreen y Hausmann): una suba del dólar real achica el PIB efx pp por cada 10%
+    const dq=(t===1?s.dq/100:0)+(e?e.dq/100:0), g=(s.g+(e?e.g:0)+(parada?(t===1?-5:-1):0)-(s.efx||0)*Math.max(0,dq*100)/10)/100, pb=(pbO??s.pb)+(e?e.pb:0)+reacF;
     // el riesgo país sube beta pb por cada punto de deuda (con privados y organismos) por encima de la de hoy (+4 pp si hubo parada súbita)
     const extra=s.beta*(mercado()-m0)/100+(e?e.sp:0)+(s.ps>0?4:0);
     const fxF=(i)=>(1+i/100)*(1+dq)/((1+PI/100)*(1+g)), rF=r=>(1+r/100)/(1+g);
@@ -437,7 +441,7 @@ const at=h=>String(h).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,
   g.innerHTML=s+'</svg>';
   const k=1,fx=(vFx[k]||0)+(org[k]||0);
   $('ds-venc-txt').innerHTML=`En ${an[k]} vence capital por <b>US$ ${nf(tot[k],0)} mil millones</b> (${nf(tot[k]/pibUSD*100,1)}% del PIB). <b>En pesos: ${nf(vPe[k]||0,0)}</b> (LECAP, BONCAP, CER; se renuevan en el mercado local). <b>En moneda extranjera: ${nf(fx,0)}</b>, de los cuales ${nf(org[k]||0,0)} son con organismos. Todo está expresado en dólares al tipo de cambio del ${M.periodo}, aunque buena parte se pague en pesos; incluye lo que vence con organismos del propio Estado, que en la práctica se renueva.`}
-function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.value=st[k];$('ds-'+k+'-o').textContent=k==='sorp'?(st[k]?'+'+nf(st[k],0)+'%':'no'):k==='beta'?nf(st[k],0)+' pb':k==='ps'?(st[k]?st[k]+(st[k]>1?' años':' año'):'no'):k==='umbral'?nf(st[k],0)+'% del PIB':nf(st[k],1)+'%'}}
+function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.value=st[k];$('ds-'+k+'-o').textContent=k==='sorp'?(st[k]?'+'+nf(st[k],0)+'%':'no'):k==='beta'?nf(st[k],0)+' pb':k==='reac'||k==='efx'?(st[k]?nf(st[k],k==='efx'?2:1)+' pp':'no'):k==='ps'?(st[k]?st[k]+(st[k]>1?' años':' año'):'no'):k==='umbral'?nf(st[k],0)+'% del PIB':nf(st[k],1)+'%'}}
   const r=proyectar(st),d0=r[0][1],fin=r[N][1],est=estabiliza(st),cambio=fin-d0,c=Math.round(cambio);
   const lic=st.sorp>0?(dP*fp.pesos+(vista==='bruta'?dA*fa.pesos:0))*(1-1/(1+st.sorp/100)):0;
   const cruce=r.find(p=>p[2]+p[3]>st.umbral), zona=cruce?` · <b class="sube">entra en la zona de riesgo (${nf(st.umbral,0)}% con privados y organismos) en ${cruce[0]}</b>`:` · no entra en la zona de riesgo (${nf(st.umbral,0)}%)`;
@@ -566,6 +570,8 @@ def seccion(datos: dict | None) -> str:
 {rng("sorp", "Sorpresa de inflación el primer año", 0, 100, 5, "inflación por encima de lo esperado: licúa la deuda en pesos sin ajuste; después el mercado pide más tasa en pesos (Cochrane)")}
 {rng("ps", "Parada súbita: años sin financiamiento en dólares", 0, 3, 1, "nadie presta dólares; se pagan con reservas del BCRA (Calvo)")}
 {rng("beta", "Cuánto sube el riesgo país por cada punto de deuda", 0, 30, 1, "en pb por cada punto del PIB de deuda con privados y organismos por encima de la de hoy")}
+{rng("reac", "¿El superávit sigue a la deuda?", 0, 2, .1, "puntos de superávit por cada 10 puntos de deuda arriba (o abajo) de la de hoy: si sube, ajusta; si baja, afloja. Deja de ajustar en la zona de riesgo (Bohn; fatiga fiscal)")}
+{rng("efx", "¿Una devaluación achica la economía?", 0, 3, .25, "puntos de crecimiento menos por cada 10% de suba del dólar real (efecto balance: Eichengreen y Hausmann); 0 = no la afecta")}
 {rng("imulti", "Tasa de los organismos (FMI, BID, Banco Mundial)", 2, 10, .25, "no dependen del riesgo país")}
 {rng("rp", "Tasa real en pesos (deuda nueva)", -5, 10, .5, "por encima de la inflación")}
 {rng("rcer", "Tasa real de la deuda CER nueva", -2, 10, .5, "lo que rinden hoy los bonos CER")}
@@ -619,6 +625,8 @@ Zona de riesgo: umbral para la deuda con privados y organismos, a elección (por
 Parada súbita (Calvo): durante los años elegidos, el capital en moneda extranjera que vence con privados se paga con dólares que el Tesoro le compra al BCRA con letras intransferibles; el PIB cae 5% el primer año y 1% el segundo, y el riesgo país queda 4 puntos más alto en adelante. Se compara con las reservas brutas del BCRA (no con las netas, que son bastante menores).
 Sorpresa de inflación (Cochrane): el primer año la deuda en pesos sin ajuste pierde valor real en la proporción de la sorpresa; la CER y la de moneda extranjera no; después la tasa real en pesos de la deuda nueva sube (una décima de la sorpresa, hasta 5 pp).
 Por qué cambia la deuda (descomposición como la del marco del FMI): intereses = lo que suma la tasa real que paga la deuda; dólar = lo que suma la suba del dólar real sobre la deuda en moneda extranjera (aproximado con el stock al cierre); crecimiento = lo que achica la deuda como % del PIB que el PIB crezca; superávit = deuda que se cancela; otros = pasivos contingentes, licuación por sorpresa de inflación y el traspaso de la parada súbita. Si los intereses reales le ganan al crecimiento (r − g positivo, Blanchard), hace falta superávit para que la deuda no suba.
+Reacción fiscal (Bohn 1998): el superávit primario sube lo que elijas por cada 10 puntos de deuda con privados y organismos por encima de la de hoy (y baja si la deuda baja), con un tope de ±3 puntos; deja de subir cuando la deuda llega a la zona de riesgo (fatiga fiscal: Ghosh, Kim, Mendoza, Ostry y Qureshi 2013). Por defecto 0, porque estimarla para Argentina es muy difícil (pocos datos y muchos cambios de régimen). Si es mayor que 0, el "superávit que la deja igual" es el de partida.
+Devaluación y PIB (efecto balance, Eichengreen, Hausmann y Panizza): el crecimiento del año baja lo que elijas por cada 10% de suba del dólar real (solo subas; afecta también las pruebas de estrés y el abanico). Por defecto 0; en las crisis argentinas el efecto fue grande al principio y después hubo rebote, por eso es un supuesto a elegir.
 Simplificaciones: en el camino único, crecimiento constante y suba del dólar real solo el primer año;
 no hay deuda que aparezca por fuera del déficit (reconocimientos, valuación, letras al BCRA), que en Argentina fue importante. El 154% de 2023 es por medir la deuda en dólares al tipo de cambio de fin de año, justo después de la devaluación.</p>
 </div>
