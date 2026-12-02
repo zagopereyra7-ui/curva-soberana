@@ -1,0 +1,23 @@
+{
+ "swap_china": {
+  "valor": 18000,
+  "nombre": "Swap con China",
+  "nota": "Línea de monedas con el Banco Popular de China (unos 130.000 millones de yuanes). Es un préstamo, no reservas propias. Verificar el monto vigente.",
+  "fuente": "BCRA (comunicados) · actualizar a mano",
+  "fecha": "2026-12-02"
+ },
+ "repos": {
+  "valor": 0,
+  "nombre": "Repos con bancos internacionales",
+  "nota": "Préstamos de bancos al BCRA con bonos en garantía. Cargar el saldo vigente cuando el BCRA anuncie uno.",
+  "fuente": "BCRA (comunicados) · actualizar a mano",
+  "fecha": "2026-12-02"
+ },
+ "organismos_bcra": {
+  "valor": 0,
+  "nombre": "Otra deuda del BCRA en dólares de corto plazo",
+  "nota": "Por ejemplo, préstamos del BIS. Cargar si hay saldo vigente.",
+  "fuente": "Balance del BCRA · actualizar a mano",
+  "fecha": "2026-12-02"
+ }
+}

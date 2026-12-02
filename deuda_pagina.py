@@ -244,7 +244,7 @@ Rollover: no se calcula, porque los comunicados no informan todo lo que vencía 
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}{SO_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#dia">90 días</a><a href="#lic-informe"><b>Licitaciones</b></a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#licitaciones"><b>Simulador</b></a><a href="#proyeccion">Sostenibilidad</a><a href="#exportar">Exportar</a><a href="escenarios.html">Escenarios</a><a href="elecciones.html">Elecciones</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#lic-informe"><b>Licitaciones</b></a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#licitaciones"><b>Simulador</b></a><a href="#proyeccion">Sostenibilidad</a><a href="#exportar">Exportar</a><a href="escenarios.html">Escenarios</a><a href="reservas.html">Reservas</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>

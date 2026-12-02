@@ -291,7 +291,7 @@ def html(R: dict) -> str:
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{DP_EST}{ESTILOS}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="escenarios.html">Escenarios macro <span>AR</span></a>
-<nav class="nav"><a href="#esc">Escenario</a><a href="#modelo">Cómo funciona</a><a href="elecciones.html">Elecciones</a><a href="deuda.html">Deuda</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#esc">Escenario</a><a href="#modelo">Cómo funciona</a><a href="reservas.html">Reservas</a><a href="deuda.html">Deuda</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Escenarios macro</h1>

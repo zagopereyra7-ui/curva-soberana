@@ -479,14 +479,13 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
         escenarios_pagina.escribir()
     except Exception as e:  # noqa: BLE001
         print("escenarios.html:", e)
-    try:   # página aparte: Economía y elecciones (docs/elecciones.html); series históricas una vez por semana
-        import elecciones as EL
-        if not EL.DEST.exists() or (date.today() - date.fromisoformat(json.loads(EL.DEST.read_text(encoding="utf-8"))["actualizado"])).days >= 7:
-            EL.bajar()
-        import elecciones_pagina
-        elecciones_pagina.escribir()
+    try:   # página aparte: Reservas del BCRA (docs/reservas.html), datos diarios
+        import reservas as RV
+        RV.bajar()
+        import reservas_pagina
+        reservas_pagina.escribir()
     except Exception as e:  # noqa: BLE001
-        print("elecciones.html:", e)
+        print("reservas.html:", e)
     tiles = []
     if rp:
         sr = rp["serie"]
