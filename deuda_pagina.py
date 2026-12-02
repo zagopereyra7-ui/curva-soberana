@@ -26,6 +26,8 @@ ESTILOS = """
 .sem{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
 .sem.v{background:var(--gana)}.sem.r{background:var(--pierde)}.sem.a{background:#c98a00}
 .flecha{font-size:12px;color:var(--mut)}
+.cascada{font-size:13.5px;line-height:1.55;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 8px}
+.ind tr.sub td{font-size:13px;color:var(--mut);padding-top:3px;padding-bottom:3px}.ind tr.sub td:first-child{padding-left:28px}
 .filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
 .filtros select,.filtros input{font:inherit;font-size:13.5px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
 .tabla-scroll{max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:12px}
@@ -75,10 +77,10 @@ const tb=$('dp-tabla'),fm=$('dp-fmon'),ft=$('dp-ftipo'),fq=$('dp-fq'),fe=$('dp-f
 const monedas=[...new Set(D.instrumentos.map(x=>x.moneda))],tipos=[...new Set(D.instrumentos.map(x=>x.tipo))].sort();
 fm.innerHTML='<option value="">Todas las monedas</option>'+monedas.map(m=>`<option>${m}</option>`).join('');
 ft.innerHTML='<option value="">Todos los tipos</option>'+tipos.map(m=>`<option>${m}</option>`).join('');
-function tabla(){const q=fq.value.toLowerCase();const xs=D.instrumentos.filter(x=>(!fm.value||x.moneda===fm.value)&&(!ft.value||x.tipo===ft.value)&&(!q||x.nombre.toLowerCase().includes(q))&&(fe.checked||!x.dentro_del_estado)).sort((a,b)=>(a.vencimiento||'9').localeCompare(b.vencimiento||'9'));
+function tabla(){const q=fq.value.toLowerCase();const xs=D.instrumentos.filter(x=>(!fm.value||x.moneda===fm.value)&&(!ft.value||x.tipo===ft.value)&&(!q||x.nombre.toLowerCase().includes(q)||(x.ticker||'').toLowerCase().includes(q))&&(fe.checked||!x.dentro_del_estado)).sort((a,b)=>(a.vencimiento||'9').localeCompare(b.vencimiento||'9'));
   const tot=xs.reduce((s,x)=>s+x.vn_actualizado,0);
-  tb.innerHTML='<tr><th>Instrumento</th><th>Tipo</th><th>Moneda</th><th>Vence</th><th class="n">Mill. US$</th><th class="n">% del PIB</th></tr>'+xs.map(x=>`<tr><td>${x.nombre}${x.dentro_del_estado?' <small class="mut">(dentro del Estado)</small>':''}</td><td>${x.tipo}</td><td>${x.moneda}</td><td>${(x.vencimiento||'').split('-').reverse().join('/')}</td><td class="n">${nf(x.vn_actualizado,0)}</td><td class="n">${nf(x.vn_actualizado/pibUSD*100,2)}</td></tr>`).join('')+
-   `<tr><td><b>Total (${xs.length})</b></td><td></td><td></td><td></td><td class="n"><b>${nf(tot,0)}</b></td><td class="n"><b>${nf(tot/pibUSD*100,1)}</b></td></tr>`}
+  tb.innerHTML='<tr><th>Bono</th><th>Instrumento (nombre oficial)</th><th>Tipo</th><th>Moneda</th><th>Vence</th><th class="n">Mill. US$</th><th class="n">% del PIB</th><th class="n">Precio hoy</th><th class="n">TIR hoy</th></tr>'+xs.map(x=>`<tr><td><b>${x.ticker||'–'}</b></td><td>${x.nombre}${x.dentro_del_estado?' <small class="mut">(dentro del Estado)</small>':''}</td><td>${x.tipo}</td><td>${x.moneda}</td><td>${(x.vencimiento||'').split('-').reverse().join('/')}</td><td class="n">${nf(x.vn_actualizado,0)}</td><td class="n">${nf(x.vn_actualizado/pibUSD*100,2)}</td><td class="n">${x.precio?nf(x.precio,2):'–'}</td><td class="n">${x.tir!=null?nf(x.tir,1)+'%':'–'}</td></tr>`).join('')+
+   `<tr><td></td><td><b>Total (${xs.length})</b></td><td></td><td></td><td></td><td class="n"><b>${nf(tot,0)}</b></td><td class="n"><b>${nf(tot/pibUSD*100,1)}</b></td><td></td><td></td></tr>`}
 [fm,ft,fq,fe].forEach(e=>e.addEventListener('input',tabla));
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{hgraf();venc()},150)});hgraf();venc();tabla();
 })()</script>"""
@@ -139,6 +141,11 @@ def html(d: dict, estrategia: str = "") -> str:
             var = f'<span class="flecha" style="color:var({"--pierde" if peor and abs(dif) > .05 else "--gana" if abs(dif) > .05 else "--mut"})">{"▲" if dif > 0 else "▼"} {_n(abs(dif))}{"" if un == " años" else " pp"}</span>'
         filas.append(f'<tr><td>{sem}{nombre}</td><td class="mut">{riesgo}</td><td class="n"><b>{_n(hoy)}{un}</b></td><td class="n">{_n(ant) + un if ant is not None else "–"}</td><td>{var}</td>'
                      f'<td class="mut">{"umbral FMI " + _n(umbral, 0) + "%" if umbral else ""}</td></tr>')
+        if nombre.startswith("Deuda en moneda extranjera / reservas") and d.get("fx_plazo") and (d.get("reservas") or {}).get("valor"):
+            res = d["reservas"]["valor"]
+            for h, txt in (("12", "1 año"), ("24", "2 años"), ("36", "3 años"), ("60", "5 años")):
+                filas.append(f'<tr class="sub"><td>· lo que hay que pagar en {txt}</td><td>US$ {_n(d["fx_plazo"][h] / 1000, 1)} mil M</td>'
+                             f'<td class="n"><b>{_n(d["fx_plazo"][h] / res * 100, 0)}%</b></td><td></td><td></td><td class="mut">de las reservas brutas</td></tr>')
     colA = [("Agencias del Estado (BCRA, FGS, BNA)", a["agencias"][1], "#8a8a94"), ("Privados", a["privados"][1] + a["elegible"][1], "#c8321e"),
             ("Organismos (FMI, BID, BM…)", a["multi"][1], "#b45309")]
     p = d.get("monedas") or {}
@@ -178,10 +185,12 @@ def html(d: dict, estrategia: str = "") -> str:
 <div class="meta"><span>Datos al {d.get("periodo", "")}</span><span>Secretaría de Finanzas · INDEC · BCRA · Ministerio de Economía</span><span>Por <a href="https://www.linkedin.com/in/zago-pereyra-50bb212b2">Zago Pereyra</a></span></div>
 <div class="kpis">
 <div class="kpi"><small>Deuda bruta</small><b>{_n(a["total"][1])}% del PIB</b><span>US$ {_n(a["total"][0] / 1000, 1)} mil millones</span></div>
-<div class="kpi"><small>Con privados y organismos</small><b>{_n(neta)}% del PIB</b><span>sin la deuda entre organismos del Estado</span></div>
-<div class="kpi"><small>Tesoro + BCRA</small><b>{_n(cons)}% del PIB</b><span>consolidado (tenencias del BCRA a {bc.get("fecha_tenencias", "–")})</span></div>
+<div class="kpi"><small>Tesoro + BCRA</small><b>{_n(cons)}% del PIB</b><span>sin la deuda con el BCRA (Tesoro y BCRA como una sola caja)</span></div>
+<div class="kpi"><small>Con privados y organismos internacionales</small><b>{_n(neta)}% del PIB</b><span>sin ninguna deuda dentro del Estado (BCRA, FGS, Banco Nación…)</span></div>
 <div class="kpi"><small>Necesidades de financiamiento, 12 meses</small><b>{_n(gfn)}% del PIB</b><span>todo lo que vence, más intereses, menos el superávit</span></div>
-</div></div>
+</div>
+<p class="cascada"><b>De una medida a la otra:</b> deuda bruta <b>{_n(a["total"][1])}%</b> → menos la deuda con el BCRA ({_n(a["total"][1] - cons)} pp) → <b>Tesoro + BCRA {_n(cons)}%</b> → menos la deuda con el FGS, el Banco Nación y otros organismos del Estado ({_n(cons - neta)} pp) → <b>con privados y organismos internacionales {_n(neta)}%</b>.
+"Organismos internacionales" son el FMI, el BID, el Banco Mundial y otros; "organismos del Estado" son el BCRA, el FGS de la ANSES, el Banco Nación y otros entes públicos.</p></div>
 
 <section class="card" id="hoy"><div class="eti">La deuda hoy</div><h2>Con quién y en qué moneda</h2>
 <p class="lead">Quién tiene la deuda y en qué moneda está. Todo expresado en dólares, también la deuda en pesos.</p>
@@ -194,7 +203,7 @@ def html(d: dict, estrategia: str = "") -> str:
 <div class="tabla"><table class="ind"><tr><th>Indicador</th><th>Mide el riesgo</th><th class="n">Hoy</th><th class="n">Fin del año pasado</th><th>Cambio</th><th></th></tr>{"".join(filas)}</table></div>
 <p class="mut">Semáforo: umbrales del marco del FMI para países emergentes con acceso al mercado (deuda 70% del PIB, necesidades brutas de financiamiento 15% del PIB por año); amarillo desde el 85% del umbral.
 "Necesidades de financiamiento": capital e intereses que vencen en los 12 meses del perfil oficial (cuadro A.3.1, incluye las LECAP que se renuevan y la deuda dentro del Estado) menos el superávit primario. Resto: cuadro A.4.7 de la Secretaría de Finanzas.
-Flechas: rojo si el cambio aumenta el riesgo, verde si lo baja.</p></section>
+Flechas: rojo si el cambio aumenta el riesgo, verde si lo baja. Moneda extranjera por plazo: capital e intereses en moneda extranjera que vencen (bonos bono por bono, organismos según su perfil oficial; sin la deuda dentro del Estado), acumulados, contra las reservas brutas del BCRA de hoy: no es lo mismo que la deuda venza en un año que en diez.</p></section>
 
 <section class="card" id="historia"><div class="eti">Historia</div><h2>Cómo evolucionaron, desde 2000</h2>
 <p class="lead">Elegí un indicador y mirá su evolución: el canje de 2005, el desendeudamiento hasta 2011, la deuda de 2016-2019, el canje de 2020, la devaluación de 2023.</p>
@@ -212,10 +221,10 @@ Año a año: capital (cuadro A.3.7), incluida la deuda dentro del Estado. Todo a
 
 <section class="card" id="instrumentos"><div class="eti">Instrumentos</div><h2>Instrumento por instrumento</h2>
 <p class="lead">Todos los títulos y letras en circulación. Filtrá, buscá y bajá la tabla a Excel.</p>
-<div class="filtros"><select id="dp-fmon" aria-label="Moneda"></select><select id="dp-ftipo" aria-label="Tipo"></select><input id="dp-fq" type="search" placeholder="Buscar (ej. LECAP, 2027, GLOBAL)" aria-label="Buscar">
+<div class="filtros"><select id="dp-fmon" aria-label="Moneda"></select><select id="dp-ftipo" aria-label="Tipo"></select><input id="dp-fq" type="search" placeholder="Buscar (ej. AL30, TZX27, LECAP, 2027)" aria-label="Buscar">
 <label><input type="checkbox" id="dp-fest"> incluir deuda dentro del Estado</label><a class="boton" href="datos/deuda_instrumentos.csv" download>Bajar a Excel (CSV)</a></div>
 <div class="tabla-scroll"><table id="dp-tabla"></table></div>
-<p class="mut">Secretaría de Finanzas, {d["fuente"]}: cuadros A.1.7 (pesos), A.1.8 (CER) y A.1.9 (moneda extranjera). Valor nominal actualizado (con CER o capitalización) en millones de US$ al tipo de cambio de la fecha de los datos. No incluye préstamos de organismos internacionales, que figuran como total en la sección "La deuda hoy".</p></section>
+<p class="mut">Secretaría de Finanzas, {d["fuente"]}: cuadros A.1.7 (pesos), A.1.8 (CER) y A.1.9 (moneda extranjera). Valor nominal actualizado (con CER o capitalización) en millones de US$ al tipo de cambio de la fecha de los datos. No incluye préstamos de organismos internacionales, que figuran como total en la sección "La deuda hoy". Bono, precio y TIR: los del mercado de hoy (data912), cuando el instrumento cotiza; en dólares, precio y TIR de la especie en dólares MEP; CER, TIR real; tasa fija, TIR nominal.</p></section>
 
 {estrategia}
 <section class="card"><div class="eti">Proyección</div><h2>¿Y la deuda a 10 años?</h2>

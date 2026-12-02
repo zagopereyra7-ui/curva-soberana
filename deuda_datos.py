@@ -113,6 +113,71 @@ def historia(xlsx: Path) -> dict:
     return {"periodos": periodos, "series": out}
 
 
+def _meses_hasta(f: str) -> int:
+    d, h = date.fromisoformat(f), date.today()
+    return (d.year - h.year) * 12 + d.month - h.month
+
+
+def poner_tickers(ins: list[dict], sim: dict) -> None:
+    """Ticker de mercado, precio y TIR de hoy de cada instrumento que cotiza (mismo tipo y misma fecha de vencimiento;
+    los bonos en dólares por su nombre)."""
+    import tesoro as TZ
+    act = sim["activos"]
+    por = {(a["tipo"], a.get("vto")): a for a in act}
+    por_id = {a["id"]: a for a in act}
+    tipo = {"Pesos (tasa fija)": "pesos", "Pesos (tasa variable)": "pesos", "CER": "cer", "Dólar linked": "dl"}
+    for x in ins:
+        a = None
+        if x["moneda"] in ("Dólares", "Euros", "Yenes"):
+            if x["moneda"] == "Dólares":
+                tk = next((t for rx, t, _ in TZ.MAPA if re.search(rx, x["nombre"])), None)
+                a = por_id.get(tk) if tk else None
+        elif x["moneda"] in tipo:
+            a = por.get((tipo[x["moneda"]], x.get("vencimiento")))
+        if a:
+            x["ticker"], x["precio"] = a["id"], a.get("precio")
+            x["tir"] = a.get("tir_mep") if a["tipo"] == "usd" else a.get("tir")
+
+
+def fx_por_plazo(sim: dict, xlsx: Path, so: dict | None) -> dict:
+    """Pagos en moneda extranjera (capital e intereses, sin la deuda dentro del Estado) acumulados a 1, 2, 3 y 5 años.
+    Bonos: bono por bono con su cronograma. Organismos: perfil anual oficial (A.3.6), repartido por mes."""
+    import tesoro as TZ
+    bonos, _, _ = TZ.leer(xlsx)
+    flujos = {a["id"]: a["flujos"] for a in sim["activos"] if a["tipo"] == "usd"}
+    plazos = (12, 24, 36, 60)
+    acum = {h: 0.0 for h in plazos}
+    for b in bonos:
+        fl = flujos.get(b["ticker"])
+        if not fl:
+            continue
+        resto = sum(x[2] for x in fl) or 100.0
+        for f, i, am in fl:
+            m = _meses_hasta(f)
+            for h in plazos:
+                if 0 <= m < h:
+                    acum[h] += b["residual"] * (i + am) / resto
+    v = (so or {}).get("vencimientos") or {}
+    bl = v.get("bloques") or {}
+    serv = [(a or 0) + (o or 0) for a, o in zip((bl.get("ORGANISMOS INTERNACIONALES") or {}).get("servicios", []),
+                                               (bl.get("ORGANISMOS OFICIALES") or {}).get("servicios", []))]
+    anios = v.get("anios", [])
+    hoy = date.today()
+    for k in range(60):
+        y, mes = hoy.year + (hoy.month - 1 + k) // 12, (hoy.month - 1 + k) % 12 + 1
+        if str(y) not in anios:
+            continue
+        j = anios.index(str(y))
+        meses_en = 6 if j == 0 else 12                       # el primer año del perfil es el 2.º semestre
+        if j == 0 and mes < 7:
+            continue
+        mensual = serv[j] * 1000 / meses_en if j < len(serv) else 0.0   # miles de millones -> millones
+        for h in plazos:
+            if k < h:
+                acum[h] += mensual
+    return {str(h): round(x) for h, x in acum.items()}
+
+
 def armar(sim: dict | None = None, so: dict | None = None) -> dict | None:
     try:
         xlsx, _ = SO._fuentes()
@@ -139,6 +204,11 @@ def armar(sim: dict | None = None, so: dict | None = None) -> dict | None:
         print("A.3.1:", e)
     if sim:
         try:
+            poner_tickers(datos["instrumentos"], sim)
+            datos["fx_plazo"] = fx_por_plazo(sim, xlsx, so)
+        except Exception as e:  # noqa: BLE001
+            print("tickers / moneda extranjera por plazo:", e)
+        try:
             import tesoro as TZ
             datos["pagos_usd"] = TZ.calcular(sim, xlsx, datos.get("reservas"))
         except Exception as e:  # noqa: BLE001
@@ -147,10 +217,12 @@ def armar(sim: dict | None = None, so: dict | None = None) -> dict | None:
     CSV.parent.mkdir(parents=True, exist_ok=True)
     with CSV.open("w", newline="", encoding="utf-8-sig") as fh:          # con BOM para que Excel lea bien los acentos
         w = csv.writer(fh, delimiter=";")
-        w.writerow(["Instrumento", "Tipo", "Moneda", "Vencimiento", "Emisión", "VN residual (mill. US$)", "VN actualizado (mill. US$)", "Deuda dentro del Estado"])
+        w.writerow(["Instrumento", "Ticker", "Tipo", "Moneda", "Vencimiento", "Emisión", "VN residual (mill. US$)", "VN actualizado (mill. US$)", "Precio hoy", "TIR hoy (%)", "Deuda dentro del Estado"])
         for x in sorted(datos["instrumentos"], key=lambda x: x["vencimiento"] or "9"):
-            w.writerow([x["nombre"], x["tipo"], x["moneda"], x["vencimiento"], x["emision"],
-                        str(x["vn_residual"]).replace(".", ","), str(x["vn_actualizado"]).replace(".", ","), "sí" if x["dentro_del_estado"] else "no"])
+            w.writerow([x["nombre"], x.get("ticker", ""), x["tipo"], x["moneda"], x["vencimiento"], x["emision"],
+                        str(x["vn_residual"]).replace(".", ","), str(x["vn_actualizado"]).replace(".", ","),
+                        str(round(x["precio"], 2)).replace(".", ",") if x.get("precio") else "", str(round(x["tir"], 2)).replace(".", ",") if x.get("tir") is not None else "",
+                        "sí" if x["dentro_del_estado"] else "no"])
     return datos
 
 
