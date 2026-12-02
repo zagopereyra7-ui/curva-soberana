@@ -41,7 +41,7 @@ ECUACIONES = {
     "br": ["c", "br_1", "dev", "dembi", "rr_1"],
     "pi": ["c", "pi_1", "pi_2", "dev", "dev_1", "dbr", "g_1"],
     "i": ["c", "i_1", "pi", "dev"],
-    "g": ["c", "g_1", "rr_1", "dsoja", "dembi"],
+    "g": ["c", "g_1", "rr_1", "dsoja", "dembi", "dev"],
     "w": ["c", "pi", "pi_1"],
 }
 DEP = {"embi": "dembi", "dev": "dev", "br": "br", "pi": "pi", "i": "i", "g": "g", "w": "w"}
@@ -186,6 +186,9 @@ CALIBRACION = {
     "embi_act": {"nombre": "Riesgo país → actividad", "eq": "g", "x": "dembi", "defecto": "t0",
                  "teoria": [("Condiciones financieras", -0.02)],
                  "nota": "Puntos de crecimiento mensual por cada 1% que sube el riesgo país (una suba de 30%: −0,6 puntos). El crédito se encarece y se corta (Neumeyer y Perri 2005)."},
+    "dev_act": {"nombre": "Devaluación → actividad", "eq": "g", "x": "dev",
+                "teoria": [("Devaluación recesiva (Díaz Alejandro 1963)", -0.05)],
+                "nota": "Puntos de crecimiento mensual por cada 1% de devaluación (un salto de 30%: −1,5 puntos ese mes). En Argentina las devaluaciones bajan el salario real y el consumo (Díaz Alejandro 1963; Krugman y Taylor 1978)."},
     "sal_inf": {"nombre": "Salarios: indexación a la inflación del mes anterior", "eq": "w", "x": "pi_1",
                 "teoria": [("Indexación plena con rezago", 0.90), ("Paritarias anuales, sin cláusula", 0.40)],
                 "nota": "Cuánto de la inflación pasada recuperan los salarios al mes siguiente."},

@@ -13,7 +13,16 @@ ESTILOS = r"""
 #esc .chip.on{border-color:var(--acento);color:var(--acento);font-weight:600;background:var(--hover)}
 #esc .fila{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 #esc .fila>span:first-child{font-size:12.5px;color:var(--mut);min-width:120px}
-#esc .lay{display:grid;grid-template-columns:330px 1fr;gap:20px;align-items:start}
+#esc .decs{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:8px 0 18px}
+#esc .dec{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card)}
+#esc .dec h4{margin:0 0 6px;font-size:14px}#esc .dec h4 small{font-weight:400;color:var(--mut);font-size:12px}
+#esc .dec label{display:block;font-size:12.5px;margin-top:6px}
+#esc .dec input,#esc .av input[type=number]{width:64px;font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+#esc .pre{margin-bottom:4px}#esc .pre>span{font-size:13px;color:var(--mut);margin-right:4px}
+#esc .kpi em{display:block;font-style:normal;font-size:12px;margin-top:4px;color:var(--mut)}#esc .kpi em.dif{color:var(--acento);font-weight:600}
+#esc .av{display:grid;grid-template-columns:1fr 1.3fr;gap:18px}@media(max-width:800px){#esc .av{grid-template-columns:1fr}}
+#esc .av h4{margin:10px 0 4px;font-size:13px}#esc .av label{display:block;font-size:12.5px;margin:6px 0}#esc .av small{color:var(--mut);font-size:12px}
+#esc .dos2{display:grid;grid-template-columns:1.2fr .8fr;gap:18px}@media(max-width:800px){#esc .dos2{grid-template-columns:1fr}}
 @media(max-width:960px){#esc .lay{grid-template-columns:1fr}}
 #esc .panel{position:sticky;top:64px;max-height:calc(100vh - 80px);overflow:auto;border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--card)}
 @media(max-width:960px){#esc .panel{position:static;max-height:none}}
@@ -23,7 +32,8 @@ ESTILOS = r"""
 #esc .panel input[type=number]{width:72px;font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
 #esc .panel small{display:block;color:var(--mut);font-size:11.5px;line-height:1.35}
 #esc .sub{margin:4px 0 2px 2px;padding-left:8px;border-left:2px solid var(--line)}
-#esc .graf{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+#esc .graf{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:12px}
+#esc .graf{grid-template-columns:repeat(2,1fr)}@media(max-width:700px){#esc .graf{grid-template-columns:1fr}}
 #esc .g{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card)}
 #esc .g h5{margin:0 0 2px;font-size:13.5px}#esc .g p{margin:0 0 4px;font-size:12px;color:var(--mut)}
 #esc svg text{fill:var(--mut);font-size:10.5px}
@@ -51,8 +61,13 @@ const mesDe=k=>{const t=m0-1+k;return [y0+Math.floor(t/12),((t%12)+12)%12+1]};  
 const lab=k=>{const [y,m]=mesDe(k);return MES[m-1]+" '"+String(y).slice(2)};
 const key=k=>{const [y,m]=mesDe(k);return y+'-'+String(m).padStart(2,'0')};
 // ---------- supuestos ----------
-const ST={reg:'r2426',H:24,N:1500,dolar:'modelo',crawl:1.5,salto:0,mesSalto:3,tasa:'modelo',tfija:25,rstar:5,meta:15,
-  embi:'modelo',embiObj:600,embiMeses:12,compras:null,mundo:'normal',param:{},incPar:true,colas:true,umb:{inf:25,tc:2500,br:20}};
+const ST={reg:'r2426',H:24,N:1500,dolar:'modelo',crawl:1,salto:30,mesSalto:3,tasa:'modelo',tfija:35,rstar:5,meta:15,
+  embi:'modelo',embiBaja:600,embiSube:1500,compras:null,mundo:'normal',param:{},incPar:true,colas:true,umb:{inf:25,tc:2500,br:20}};
+// escenarios armados: las 4 decisiones de una vez
+const PRESET={base:['Base: todo sigue como viene',{dolar:'modelo',tasa:'modelo',embi:'modelo',mundo:'normal'}],
+  opt:['Optimista',{dolar:'crawl',crawl:1,tasa:'modelo',embi:'baja',embiBaja:600,mundo:'favorable'}],
+  pes:['Pesimista',{dolar:'salto',salto:30,tasa:'modelo',embi:'sube',embiSube:1500,mundo:'riskoff'}]};
+const DEC=['dolar','tasa','embi','mundo'];
 const CAL=R.calibracion;
 Object.keys(CAL).forEach(k=>ST.param[k]={f:CAL[k].defecto||'historia',v:null});
 // ---------- números aleatorios con semilla (mismos sorteos al cambiar supuestos: las diferencias son por los supuestos) ----------
@@ -102,12 +117,11 @@ function simular(){
       v.dres=libre(3,100*compras/s.res);
       // riesgo país
       const pe=pv(B.embi,v);
-      if(ST.embi==='camino'){const obj=Math.log(ST.embiObj),dif=(obj-Math.log(E0.embi[1]))/ST.embiMeses;v.dembi=fijar(4,k<ST.embiMeses?100*dif:0,pe,'mercado')}else v.dembi=libre(4,pe);
+      if(ST.embi==='baja'||ST.embi==='sube'){const ms=ST.embi==='baja'?12:6,obj=Math.log(ST.embi==='baja'?ST.embiBaja:ST.embiSube),dif=(obj-Math.log(E0.embi[1]))/ms;v.dembi=fijar(4,k<ms?100*dif:0,pe,'mercado')}else v.dembi=libre(4,pe);
       // dólar oficial
       const pd=pv(B.dev,v);
-      if(ST.salto&&k===ST.mesSalto-1)v.dev=fijar(5,100*Math.log(1+ST.salto/100),pd,'politica');
+      if(ST.dolar==='salto'&&k===ST.mesSalto-1)v.dev=fijar(5,100*Math.log(1+ST.salto/100),pd,'politica');
       else if(ST.dolar==='crawl')v.dev=fijar(5,100*Math.log(1+ST.crawl/100),pd,'politica');
-      else if(ST.dolar==='ppa')v.dev=fijar(5,s.pi_1,pd,'politica');
       else v.dev=libre(5,pd);
       // brecha (no baja de −5%: el blue casi nunca queda muy por debajo del oficial)
       v.br=Math.max(-5,libre(6,pv(B.br,v)));v.dbr=v.br-s.br_1;
@@ -158,66 +172,73 @@ function abanico(S,[v,tit,u,d]){const Q=S.Q[v],h=histSerie(v),rm=remSerie(v),W=3
   Q.forEach((q,k)=>{const w=(W-ml-mr)/(x1-xs0);s+=`<rect x="${X(k+1)-w/2}" y="${mt}" width="${w}" height="${Hh-mt-mb}" fill="transparent" data-tip="${at('<b>'+lab(k+1)+'</b> · '+tit+'<br>mediana '+nf(q[2],d)+' '+u+'<br>50% de los casos: '+nf(q[1],d)+' a '+nf(q[3],d)+'<br>80%: '+nf(q[0],d)+' a '+nf(q[4],d)+(rm[key(k+1)]!=null?'<br>REM: '+nf(rm[key(k+1)],d):''))}"/>`});
   return s+'</svg>'}
 // ---------- resultados ----------
-let SIM=null;
-function correr(){const t0=performance.now();SIM=simular();$('esc-tiempo').textContent=`${nf(ST.N,0)} caminos simulados en ${nf((performance.now()-t0)/1000,1)} s · compras de reservas supuestas US$ ${nf(SIM.compras,0)} M por mes`;pintar()}
-function pintar(){const S=SIM,Q=S.Q,k12=Math.min(11,ST.H-1),q=v=>Q[v][k12];
-  const rng_=(v,d,u)=>`${nf(q(v)[0],d)}${u} a ${nf(q(v)[4],d)}${u}`;
-  $('esc-kpis').innerHTML=[['inf12','Inflación a 12 meses',1,'%'],['tc','Dólar oficial en 12 meses',0,''],['br','Brecha',0,'%'],['i','Tasa BADLAR',1,'%'],['embi','Riesgo país',0,' pb'],['act12','Actividad interanual',1,'%'],['salr','Salario real (hoy 100)',1,'']].map(([v,t,d,u])=>
-    `<div class="kpi"><small>${t} (${lab(k12+1)})</small><b>${v==='tc'?'$ ':''}${nf(q(v)[2],d)}${u}</b><span>80% de los casos: ${rng_(v,d,u)}</span></div>`).join('');
-  $('esc-graf').innerHTML=SER.map(x=>`<div class="g"><h5>${x[1]}</h5><p>${x[2]||'índice'} · negro: dato; azul: mediana; bandas: 50% y 80% de los caminos${x[0]==='tc'&&R.rem?'; puntos: REM':''}</p>${abanico(S,x)}</div>`).join('');
-  // fin de año
+let SIM=null,BASE=null,BASEK='';
+// el escenario base (las 4 decisiones "como viene") con los mismos ajustes avanzados: para mostrar qué cambió tu supuesto
+function base(){const k=JSON.stringify([ST.reg,ST.H,ST.param,ST.incPar,ST.colas,ST.compras]);if(k===BASEK&&BASE)return BASE;
+  const g={};DEC.forEach(d=>g[d]=ST[d]);Object.assign(ST,PRESET.base[1]);BASE=simular();Object.assign(ST,g);BASEK=k;return BASE}
+function esBase(){return DEC.every(d=>ST[d]===PRESET.base[1][d])}
+function correr(){const t0=performance.now();SIM=simular();base();$('esc-tiempo').textContent=`${nf(ST.N,0)} caminos simulados en ${nf((performance.now()-t0)/1000,1)} s`;pintar()}
+const K12=()=>Math.min(11,ST.H-1);
+function pintar(){const S=SIM,Q=S.Q,k12=K12(),q=v=>Q[v][k12],qb=v=>BASE.Q[v][k12],eb=esBase();
+  $('esc-kpis').innerHTML=[['inf12','Inflación de los próximos 12 meses',1,'%','pp'],['tc','Dólar oficial',0,'',''],['i','Tasa (BADLAR)',1,'%','pp'],['act12','Crecimiento de la economía',1,'%','pp'],['salr','Salario real (hoy = 100)',1,'','']].map(([v,t,d,u,du])=>{
+    const dv=q(v)[2]-qb(v)[2],dd=v==='tc'?(q(v)[2]/qb(v)[2]-1)*100:dv,txt=v==='tc'?`${dd>0?'+':''}${nf(dd,0)}%`:`${dv>0?'+':''}${nf(dv,d)}${du?' '+du:''}`;
+    return `<div class="kpi"><small>${t}</small><b>${v==='tc'?'$ ':''}${nf(q(v)[2],d)}${u}</b><span>probablemente entre ${v==='tc'?'$ ':''}${nf(q(v)[0],d)}${u} y ${nf(q(v)[4],d)}${u}</span>${eb?'':`<em class="${Math.abs(dd)<.05?'':'dif'}">${Math.abs(dd)<.05?'igual que el base':txt+' contra el base'}</em>`}</div>`}).join('');
+  $('esc-kpi-tit').textContent=`Resultado a ${lab(k12+1)} (dentro de 12 meses)`;
+  const main=SER.filter(x=>['inf12','tc','embi','act12'].includes(x[0])),mas=SER.filter(x=>!['inf12','tc','embi','act12'].includes(x[0]));
+  const g=x=>`<div class="g"><h5>${x[1]}</h5>${abanico(S,x)}</div>`;
+  $('esc-graf').innerHTML=main.map(g).join('');$('esc-graf2').innerHTML=mas.map(g).join('');
   const dic=[];for(let k=1;k<=ST.H;k++)if(mesDe(k)[1]===12)dic.push(k);
   const remA=(v,y)=>!R.rem?null:v==='inf12'?R.rem.ipc[y]:v==='tc'?R.rem.tc[y]:null;
-  $('esc-anual').innerHTML='<tr><th>Variable</th>'+dic.map(k=>`<th class="n">Dic ${mesDe(k)[0]}<br><small>mediana (80%)</small></th><th class="n">REM</th>`).join('')+'</tr>'+
+  $('esc-anual').innerHTML='<tr><th>Variable</th>'+dic.map(k=>`<th class="n">Dic ${mesDe(k)[0]}</th><th class="n">REM</th>`).join('')+'</tr>'+
     SER.map(([v,t,u,d])=>`<tr><td>${t}</td>`+dic.map(k=>{const x=Q[v][k-1],r=remA(v,String(mesDe(k)[0]));return `<td class="n"><b>${nf(x[2],d)}</b> <small class="mut">(${nf(x[0],d)} a ${nf(x[4],d)})</small></td><td class="n">${r!=null?nf(r,d):'–'}</td>`}).join('')+'</tr>').join('');
   probs();texto();
   window.DEUDA=window.DEUDA||{};DEUDA.esc={st:JSON.parse(JSON.stringify(ST)),Q,meses:Array.from({length:ST.H},(_,k)=>key(k+1))}}
-function probs(){const S=SIM,k12=Math.min(11,ST.H-1),N=ST.N,p=(v,f)=>{let c=0;const a=S.raw[v][k12];for(let n=0;n<N;n++)if(f(a[n]))c++;return c/N*100};
-  const sal=p('salr',x=>x<100),br=p('br',x=>x>ST.umb.br),inf=p('inf12',x=>x<ST.umb.inf),tc=p('tc',x=>x>ST.umb.tc);
-  let maxbr=0;{const a=S.raw.br;for(let n=0;n<N;n++){for(let k=0;k<ST.H;k++)if(a[k][n]>ST.umb.br){maxbr++;break}}}
-  $('esc-prob').innerHTML=`<div>Inflación a 12 meses menor a <input type="number" data-u="inf" value="${ST.umb.inf}">%<b>${nf(inf,0)}%</b></div>
-  <div>Dólar oficial en 12 meses mayor a $ <input type="number" data-u="tc" value="${ST.umb.tc}" step="100"><b>${nf(tc,0)}%</b></div>
-  <div>Brecha mayor a <input type="number" data-u="br" value="${ST.umb.br}">% en 12 meses<b>${nf(br,0)}%</b><small class="mut">en algún mes de los ${ST.H}: ${nf(maxbr/N*100,0)}%</small></div>
-  <div>El salario real cae en 12 meses<b>${nf(sal,0)}%</b></div>`}
-function texto(){const Q=SIM.Q,k=Math.min(11,ST.H-1),q=v=>Q[v][k],P=R.regimenes[ST.reg];
-  const sup=[];sup.push(`parámetros del régimen "${P.nombre}"`);
-  sup.push(ST.dolar==='crawl'?`dólar oficial con crawling de ${nf(ST.crawl,1)}% mensual`:ST.dolar==='ppa'?'dólar oficial que acompaña la inflación (tipo de cambio real constante)':'dólar oficial según su comportamiento histórico');
-  if(ST.salto)sup.push(`salto cambiario de ${nf(ST.salto,0)}% en ${lab(ST.mesSalto)}`);
-  sup.push(ST.tasa==='fija'?`tasa fija en ${nf(ST.tfija,0)}%`:ST.tasa==='taylor'?`tasa con regla de Taylor (meta ${nf(ST.meta,0)}%, tasa real neutral ${nf(ST.rstar,0)}%)`:'tasa según su comportamiento histórico');
-  if(ST.embi==='camino')sup.push(`riesgo país hacia ${nf(ST.embiObj,0)} pb en ${ST.embiMeses} meses`);
-  sup.push(`compras de reservas de US$ ${nf(SIM.compras,0)} M por mes`);
-  sup.push({normal:'contexto internacional aleatorio',riskoff:'crisis global (VIX 35, tasa de EE.UU. −0,5 puntos, soja −20%)',tasas:'suba de tasas en EE.UU. (+1,5 puntos a 10 años)',favorable:'contexto internacional favorable (VIX 13, soja +15%)'}[ST.mundo]);
-  const ov=Object.entries(ST.param).filter(([,p])=>p.f!=='historia').map(([k,p])=>CAL[k].nombre.toLowerCase()+' = '+nf(p.f==='propio'?p.v:CAL[k].teoria[+p.f.slice(1)][1],2));
-  if(ov.length)sup.push('con '+ov.join(', '));
-  const r=R.rem&&R.rem.ipc['12m'];
-  const f=[`Supuestos: ${sup.join('; ')}.`,
-    `A ${lab(k+1)}, la inflación interanual queda en ${nf(q('inf12')[2],1)}% en el caso central, con 80% de probabilidad entre ${nf(q('inf12')[0],0)}% y ${nf(q('inf12')[4],0)}%${r?` (el REM espera ${nf(r.valor,1)}% a ${r.hasta})`:''}.`,
-    `El dólar oficial termina en $ ${nf(q('tc')[2],0)} (entre $ ${nf(q('tc')[0],0)} y $ ${nf(q('tc')[4],0)}) y la brecha en ${nf(q('br')[2],0)}%. La BADLAR, en ${nf(q('i')[2],1)}%, y el riesgo país, en ${nf(q('embi')[2],0)} pb.`,
-    `La actividad crece ${nf(q('act12')[2],1)}% interanual y el salario real queda en ${nf(q('salr')[2],1)} (hoy = 100).`];
+function probs(){const S=SIM,k12=K12(),N=ST.N,p=(v,f)=>{let c=0;const a=S.raw[v][k12];for(let n=0;n<N;n++)if(f(a[n]))c++;return c/N*100};
+  $('esc-prob').innerHTML=`<div>Inflación de 12 meses menor a <input type="number" data-u="inf" value="${ST.umb.inf}">%<b>${nf(p('inf12',x=>x<ST.umb.inf),0)}%</b></div>
+  <div>Dólar oficial mayor a $ <input type="number" data-u="tc" value="${ST.umb.tc}" step="100"><b>${nf(p('tc',x=>x>ST.umb.tc),0)}%</b></div>
+  <div>Brecha mayor a <input type="number" data-u="br" value="${ST.umb.br}">%<b>${nf(p('br',x=>x>ST.umb.br),0)}%</b></div>
+  <div>El salario real cae<b>${nf(p('salr',x=>x<100),0)}%</b></div>`}
+function supuestos(){return [
+  {modelo:'el dólar oficial sigue como viene',crawl:`el dólar oficial sube ${nf(ST.crawl,1)}% por mes`,salto:`el dólar oficial salta ${nf(ST.salto,0)}% en ${lab(ST.mesSalto)}`}[ST.dolar],
+  {modelo:'la tasa sigue como viene',taylor:`el BCRA sube la tasa para llevar la inflación hacia ${nf(ST.meta,0)}%`,fija:`la tasa queda en ${nf(ST.tfija,0)}%`}[ST.tasa],
+  {modelo:'el riesgo país sigue como viene',baja:`el riesgo país baja a ${nf(ST.embiBaja,0)} pb en 12 meses`,sube:`el riesgo país sube a ${nf(ST.embiSube,0)} pb en 6 meses`}[ST.embi],
+  {normal:'el mundo sin cambios',riskoff:'una crisis global',tasas:'suben las tasas en EE.UU.',favorable:'un mundo favorable'}[ST.mundo]]}
+function texto(){const Q=SIM.Q,k=K12(),q=v=>Q[v][k],r=R.rem&&R.rem.ipc['12m'],eb=esBase(),qb=v=>BASE.Q[v][k];
+  const f=[`<b>Escenario:</b> ${supuestos().join(', ')}.`,
+    `<b>Inflación:</b> ${nf(q('inf12')[2],0)}% en los próximos 12 meses (probablemente entre ${nf(q('inf12')[0],0)}% y ${nf(q('inf12')[4],0)}%)${eb?'':`, contra ${nf(qb('inf12')[2],0)}% si todo sigue como viene`}${r?`. El mercado (REM) espera ${nf(r.valor,0)}%`:''}.`,
+    `<b>Dólar:</b> el oficial llega a $ ${nf(q('tc')[2],0)} en ${lab(k+1)} y la brecha queda en ${nf(q('br')[2],0)}%.`,
+    `<b>Tasa y riesgo país:</b> la BADLAR queda en ${nf(q('i')[2],0)}% y el riesgo país en ${nf(q('embi')[2],0)} pb.`,
+    `<b>Economía y salarios:</b> la actividad crece ${nf(q('act12')[2],1)}% y el salario real ${q('salr')[2]>=100?'sube':'cae'} ${nf(Math.abs(q('salr')[2]-100),1)}%.`];
   $('esc-txt').innerHTML=f.map(x=>'<p>'+x+'</p>').join('')}
-// ---------- panel de supuestos ----------
+// ---------- decisiones (arriba) ----------
+function decisiones(){const ch=(g,v,t)=>`<button type="button" class="chip${ST[g]===v?' on':''}" data-g="${g}" data-v="${v}">${t}</button>`;
+  const pre=Object.entries(PRESET).find(([,p])=>Object.entries(p[1]).every(([k,v])=>ST[k]===v));
+  $('esc-pre').innerHTML='<span>Empezá por un escenario armado:</span>'+Object.entries(PRESET).map(([k,p])=>`<button type="button" class="chip${pre&&pre[0]===k?' on':''}" data-pre="${k}">${p[0]}</button>`).join('');
+  $('esc-dec').innerHTML=`
+  <div class="dec"><h4>1. Dólar oficial</h4><div class="fila">${ch('dolar','modelo','Sigue como viene')}${ch('dolar','crawl','Sube un % fijo por mes')}${ch('dolar','salto','Devaluación de golpe')}</div>
+    ${ST.dolar==='crawl'?`<label>Sube <input type="number" data-n="crawl" value="${ST.crawl}" step=".25">% por mes</label>`:''}
+    ${ST.dolar==='salto'?`<label>Salta <input type="number" data-n="salto" value="${ST.salto}" step="5">% en el mes <input type="number" data-n="mesSalto" value="${ST.mesSalto}" min="1" max="${ST.H}" style="width:46px"></label>`:''}</div>
+  <div class="dec"><h4>2. Tasa de interés</h4><div class="fila">${ch('tasa','modelo','Sigue como viene')}${ch('tasa','taylor','La suben para bajar la inflación')}${ch('tasa','fija','Fija')}</div>
+    ${ST.tasa==='fija'?`<label>Queda en <input type="number" data-n="tfija" value="${ST.tfija}" step="1">% anual</label>`:''}
+    ${ST.tasa==='taylor'?`<label>Meta de inflación <input type="number" data-n="meta" value="${ST.meta}" step="1">% anual</label>`:''}</div>
+  <div class="dec"><h4>3. Riesgo país <small>hoy ${nf(E0.embi[1],0)} pb</small></h4><div class="fila">${ch('embi','modelo','Sigue como viene')}${ch('embi','baja','Baja')}${ch('embi','sube','Sube')}</div>
+    ${ST.embi==='baja'?`<label>Llega a <input type="number" data-n="embiBaja" value="${ST.embiBaja}" step="50"> pb en 12 meses</label>`:''}
+    ${ST.embi==='sube'?`<label>Llega a <input type="number" data-n="embiSube" value="${ST.embiSube}" step="100"> pb en 6 meses</label>`:''}</div>
+  <div class="dec"><h4>4. El mundo</h4><div class="fila">${ch('mundo','normal','Sin cambios')}${ch('mundo','favorable','Favorable')}${ch('mundo','riskoff','Crisis global')}${ch('mundo','tasas','Suben las tasas de EE.UU.')}</div></div>`}
+// ---------- ajustes avanzados (plegados) ----------
 function panel(){const P=R.regimenes[ST.reg],ch=(g,v,t)=>`<button type="button" class="chip${ST[g]===v?' on':''}" data-g="${g}" data-v="${v}">${t}</button>`;
   const compras=ST.compras??Math.round(P.ext.dres.media*E0.reservas[1]/100/50)*50;
-  let h=`<h4>¿De qué período salen las relaciones?</h4><div class="fila">${Object.entries(R.regimenes).map(([k,r])=>ch('reg',k,r.nombre)).join('')}</div>
-  <small>Cada período tiene su traslado del dólar a precios, su inercia, etc. Los períodos cortos se apoyan en toda la historia (24 meses de peso).</small>
-  <h4>Dólar oficial</h4><div class="fila">${ch('dolar','modelo','Como en el período')}${ch('dolar','crawl','Crawling fijo')}${ch('dolar','ppa','Acompaña la inflación')}</div>
-  ${ST.dolar==='crawl'?`<label class="sub">Crawling mensual <input type="number" data-n="crawl" value="${ST.crawl}" step=".25">%<small>la presión que no va al oficial se va a la brecha</small></label>`:''}
-  <label>Salto cambiario <input type="number" data-n="salto" value="${ST.salto}" step="5">% en el mes <input type="number" data-n="mesSalto" value="${ST.mesSalto}" min="1" max="${ST.H}" style="width:48px"><small>0 = sin salto. Los saltos son decisiones de política: el modelo no los genera solo.</small></label>
-  <h4>Tasa de interés</h4><div class="fila">${ch('tasa','modelo','Como en el período')}${ch('tasa','taylor','Regla de Taylor')}${ch('tasa','fija','Fija')}</div>
-  ${ST.tasa==='fija'?`<label class="sub">BADLAR <input type="number" data-n="tfija" value="${ST.tfija}" step="1">% TNA</label>`:''}
-  ${ST.tasa==='taylor'?`<label class="sub">Meta de inflación <input type="number" data-n="meta" value="${ST.meta}" step="1">% · tasa real neutral <input type="number" data-n="rstar" value="${ST.rstar}" step=".5">%<small>tasa = neutral + inflación esperada + 0,5 × (inflación − meta), con suavizado (Taylor 1993)</small></label>`:''}
-  <h4>Riesgo país</h4><div class="fila">${ch('embi','modelo','Como en el período')}${ch('embi','camino','Mi camino')}</div>
-  ${ST.embi==='camino'?`<label class="sub">Llega a <input type="number" data-n="embiObj" value="${ST.embiObj}" step="50"> pb en <input type="number" data-n="embiMeses" value="${ST.embiMeses}" min="1" max="${ST.H}" style="width:48px"> meses<small>hoy ${nf(E0.embi[1],0)} pb. Lo demás se ajusta: si baja, suele bajar el dólar y la brecha (correlación histórica).</small></label>`:''}
-  <h4>Reservas</h4><label>Compras netas por mes US$ <input type="number" data-n="compras" value="${compras}" step="100"> M<small>por defecto, el promedio del período (${nf(P.ext.dres.media,1)}% por mes)</small></label>
-  <h4>Contexto internacional</h4><div class="fila">${ch('mundo','normal','Aleatorio')}${ch('mundo','riskoff','Crisis global')}${ch('mundo','tasas','Suben las tasas de EE.UU.')}${ch('mundo','favorable','Favorable')}</div><small>En 3 meses. Crisis global: VIX 35, huida a la calidad (tasa de EE.UU. −0,5), soja −20%. Suba de tasas: tasa a 10 años +1,5 puntos, VIX 24, soja −5%. Favorable: VIX 13, soja +15%.</small>
-  <h4>Parámetros clave: ¿historia o teoría?</h4>`;
+  let h=`<div class="av"><div><h4>¿De qué años salen las relaciones entre variables?</h4><div class="fila">${Object.entries(R.regimenes).map(([k,r])=>ch('reg',k,r.nombre)).join('')}</div>
+  <small>Por ejemplo, cuánto del dólar pasa a precios no es igual con cepo que sin cepo. Por defecto, el programa actual.</small>
+  <h4>Compras de dólares del BCRA</h4><label>US$ <input type="number" data-n="compras" value="${compras}" step="100"> M por mes</label>
+  <h4>Horizonte</h4><div class="fila">${[12,24,36].map(x=>`<button type="button" class="chip${ST.H===x?' on':''}" data-h="${x}">${x} meses</button>`).join('')}</div>
+  <label><input type="checkbox" data-c="incPar" ${ST.incPar?'checked':''}> Sumar la incertidumbre de los parámetros</label>
+  <label><input type="checkbox" data-c="colas" ${ST.colas?'checked':''}> Meses extremos más frecuentes (colas gruesas)</label>
+  <div class="fila"><button type="button" class="chip" id="esc-reset">Volver todo a como estaba</button></div></div>
+  <div><h4>Relaciones clave: ¿qué dice la historia y qué dice la teoría?</h4><small>Donde la historia da un resultado engañoso (por ejemplo, la tasa sube <i>porque</i> el dólar se va, no al revés), por defecto se usa la teoría (✓). Pasá el mouse para ver la explicación.</small>`;
   Object.entries(CAL).forEach(([k,c])=>{const p=ST.param[k],est=P.eq[c.eq],ix=est.x.indexOf(c.x),hv=est.b[ix];
-    h+=`<label>${c.nombre}<div class="fila"><button type="button" class="chip${p.f==='historia'?' on':''}" data-p="${k}" data-f="historia">Historia: ${nf(hv,2)}</button>${c.teoria.map(([n,x],i)=>`<button type="button" class="chip${p.f==='t'+i?' on':''}" data-p="${k}" data-f="t${i}" title="${at(n)}">${n.split(' (')[0]}${c.teoria.length>1?' ('+n.split(' (')[1]:''}: ${nf(x,2)}${c.defecto==='t'+i?' ✓':''}</button>`).join('')}<button type="button" class="chip${p.f==='propio'?' on':''}" data-p="${k}" data-f="propio">Propio</button>${p.f==='propio'?`<input type="number" data-pv="${k}" value="${p.v??hv.toFixed(2)}" step=".05">`:''}</div><small>${c.nota}</small></label>`});
-  h+=`<h4>Simulación</h4><div class="fila"><span>Horizonte</span>${[12,24,36].map(x=>`<button type="button" class="chip${ST.H===x?' on':''}" data-h="${x}">${x} meses</button>`).join('')}</div>
-  <label><input type="checkbox" data-c="incPar" ${ST.incPar?'checked':''}> Incluir la incertidumbre de los parámetros<small>cada camino usa coeficientes sorteados según su error de estimación</small></label>
-  <label><input type="checkbox" data-c="colas" ${ST.colas?'checked':''}> Colas gruesas (t de Student, 5 g.l.)<small>en Argentina los meses extremos son más frecuentes que en una normal</small></label>
-  <div class="fila"><button type="button" class="chip" id="esc-reset">Volver a los supuestos por defecto</button></div>`;
-  $('esc-panel').innerHTML=h}
+    h+=`<label data-tip="${at(c.nota)}">${c.nombre}<div class="fila"><button type="button" class="chip${p.f==='historia'?' on':''}" data-p="${k}" data-f="historia">Historia: ${nf(hv,2)}</button>${c.teoria.map(([n,x],i)=>`<button type="button" class="chip${p.f==='t'+i?' on':''}" data-p="${k}" data-f="t${i}" title="${at(n)}">Teoría: ${nf(x,2)}${c.defecto==='t'+i?' ✓':''}</button>`).join('')}<button type="button" class="chip${p.f==='propio'?' on':''}" data-p="${k}" data-f="propio">Propio</button>${p.f==='propio'?`<input type="number" data-pv="${k}" value="${p.v??hv.toFixed(2)}" step=".05">`:''}</div></label>`});
+  $('esc-panel').innerHTML=h+'</div></div>'}
 // ---------- transparencia: ecuaciones, correlaciones, backtest ----------
 function modelo(){const P=R.regimenes[ST.reg],TIT={embi:'Riesgo país (var. % mensual)',dev:'Dólar oficial (devaluación mensual %)',br:'Brecha (%)',pi:'Inflación mensual (%)',i:'Tasa BADLAR (TNA)',g:'Actividad (var. % mensual)',w:'Salarios (var. % mensual)'};
   $('esc-ec').innerHTML=Object.entries(P.eq).map(([eq,e])=>`<tr><td colspan="4" style="padding-top:10px"><b>${TIT[eq]}</b> <small class="mut">${e.prestada?'sin datos en este período: se usa toda la historia':`${e.n} meses (${e.desde} a ${e.hasta})`} · error típico ${nf(e.s,2)} · R² ${nf(e.r2,2)}</small></td></tr>`+
@@ -229,25 +250,26 @@ function modelo(){const P=R.regimenes[ST.reg],TIT={embi:'Riesgo país (var. % me
   $('esc-bt').innerHTML='<tr><th>Período</th><th class="n">Error medio: modelo</th><th class="n">Error absoluto: modelo</th><th class="n">Error absoluto: ingenuo</th><th class="n">Pronósticos</th></tr>'+
     Object.keys(T).map(k=>{const m=B.modelo[k],g=B.ingenuo[k];return m?`<tr><td>${T[k]}</td><td class="n">${m.medio>0?'+':''}${nf(m.medio,1)} pp</td><td class="n"><b style="color:var(${m.absoluto<g.absoluto?'--gana':'--pierde'})">${nf(m.absoluto,1)} pp</b></td><td class="n">${nf(g.absoluto,1)} pp</td><td class="n">${m.n}</td></tr>`:''}).join('')}
 // ---------- eventos ----------
-function todo(){panel();modelo();correr()}
+function todo(){decisiones();panel();modelo();correr()}
 let tm=null;const luego=()=>{clearTimeout(tm);tm=setTimeout(correr,250)};
 const raiz=$('esc');
-raiz.addEventListener('click',e=>{const b=e.target.closest('[data-g],[data-p],[data-h],#esc-reset,#esc-copiar,#esc-xls');if(!b)return;
+raiz.addEventListener('click',e=>{const b=e.target.closest('[data-g],[data-p],[data-h],[data-pre],#esc-reset,#esc-copiar,#esc-xls');if(!b)return;
+  if(b.dataset.pre){Object.assign(ST,PRESET[b.dataset.pre][1]);todo();return}
   if(b.id==='esc-copiar'){navigator.clipboard&&navigator.clipboard.writeText($('esc-txt').innerText).then(()=>{b.textContent='Copiado ✓';setTimeout(()=>b.textContent='Copiar texto',1500)});return}
   if(b.id==='esc-xls'){excel();return}
-  if(b.id==='esc-reset'){Object.assign(ST,{dolar:'modelo',crawl:1.5,salto:0,mesSalto:3,tasa:'modelo',embi:'modelo',compras:null,mundo:'normal',incPar:true,colas:true});Object.keys(CAL).forEach(k=>ST.param[k]={f:CAL[k].defecto||'historia',v:null});todo();return}
+  if(b.id==='esc-reset'){Object.assign(ST,{reg:'r2426',H:24,dolar:'modelo',crawl:1,salto:30,mesSalto:3,tasa:'modelo',embi:'modelo',compras:null,mundo:'normal',incPar:true,colas:true});Object.keys(CAL).forEach(k=>ST.param[k]={f:CAL[k].defecto||'historia',v:null});todo();return}
   if(b.dataset.g){ST[b.dataset.g]=b.dataset.v;if(b.dataset.g==='reg')ST.compras=null;todo();return}
   if(b.dataset.h){ST.H=+b.dataset.h;todo();return}
   if(b.dataset.p){const p=ST.param[b.dataset.p];p.f=b.dataset.f;if(p.f==='propio'&&p.v==null){const c=CAL[b.dataset.p],e=R.regimenes[ST.reg].eq[c.eq];p.v=+e.b[e.x.indexOf(c.x)].toFixed(2)}todo()}});
 raiz.addEventListener('input',e=>{const t=e.target;
-  if(t.dataset.n){ST[t.dataset.n]=t.value===''?null:+t.value;luego()}
+  if(t.dataset.n){ST[t.dataset.n]=t.value===''?null:+t.value;if(t.dataset.n==='compras')BASEK='';luego()}
   else if(t.dataset.pv){ST.param[t.dataset.pv].v=+t.value;modelo();luego()}
   else if(t.dataset.u){ST.umb[t.dataset.u]=+t.value;clearTimeout(tm);tm=setTimeout(()=>{probs()},250)}});
 raiz.addEventListener('change',e=>{const t=e.target;if(t.dataset.c){ST[t.dataset.c]=t.checked;correr()}});
 // ---------- Excel ----------
 function excel(){const X=DEUDA.esc,esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'),cel=v=>{const n=typeof v==='number'&&isFinite(v);return `<Cell><Data ss:Type="${n?'Number':'String'}">${n?+v.toFixed(3):v==null?'':esc(v)}</Data></Cell>`};
   const hoja=(n,f)=>`<Worksheet ss:Name="${esc(n).slice(0,31)}"><Table>${f.map(r=>`<Row>${r.map(cel).join('')}</Row>`).join('')}</Table></Worksheet>`;
-  const H=[hoja('Supuestos',[['Supuesto','Valor']].concat([['Período de los parámetros',R.regimenes[ST.reg].nombre],['Dólar',ST.dolar],['Crawling %',ST.crawl],['Salto %',ST.salto],['Mes del salto',ST.mesSalto],['Tasa',ST.tasa],['Tasa fija',ST.tfija],['Meta (Taylor)',ST.meta],['Tasa neutral',ST.rstar],['Riesgo país',ST.embi],['Objetivo riesgo país',ST.embiObj],['Meses',ST.embiMeses],['Compras de reservas (US$ M/mes)',SIM.compras],['Contexto internacional',ST.mundo],['Caminos',ST.N],['Incertidumbre de parámetros',ST.incPar?'sí':'no'],['Colas gruesas',ST.colas?'sí':'no']]).concat(Object.entries(ST.param).map(([k,p])=>[CAL[k].nombre,p.f==='historia'?'historia':p.f==='propio'?p.v:CAL[k].teoria[+p.f.slice(1)][1]])).concat([[],['Resumen',$('esc-txt').innerText]]))];
+  const H=[hoja('Supuestos',[['Supuesto','Valor']].concat([['Período de los parámetros',R.regimenes[ST.reg].nombre],['Escenario',supuestos().join('; ')],['Compras de reservas (US$ M/mes)',SIM.compras],['Contexto internacional',ST.mundo],['Caminos',ST.N],['Incertidumbre de parámetros',ST.incPar?'sí':'no'],['Colas gruesas',ST.colas?'sí':'no']]).concat(Object.entries(ST.param).map(([k,p])=>[CAL[k].nombre,p.f==='historia'?'historia':p.f==='propio'?p.v:CAL[k].teoria[+p.f.slice(1)][1]])).concat([[],['Resumen',$('esc-txt').innerText]]))];
   SER.forEach(([v,t])=>H.push(hoja(t,[['Mes','p10','p25','Mediana','p75','p90']].concat(X.Q[v].map((q,k)=>[X.meses[k]].concat(q))))));
   const P=R.regimenes[ST.reg];H.push(hoja('Ecuaciones',[['Ecuación','Variable','Coeficiente','Error estándar','Meses','Error típico']].concat(Object.entries(P.eq).flatMap(([eq,e])=>e.x.map((x,i)=>[eq,R.nombres[x]||x,e.b[i],e.se[i],e.n,e.s])))));
   H.push(hoja('Backtest',[['Desde','Pronóstico 12m','Inflación real 12m','Ingenuo (últimos 12m)']].concat(R.backtest.filas)));
@@ -269,36 +291,39 @@ def html(R: dict) -> str:
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{DP_EST}{ESTILOS}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="escenarios.html">Escenarios macro <span>AR</span></a>
-<nav class="nav"><a href="#resultados">Resultados</a><a href="#modelo">El modelo</a><a href="#error">¿Cuánto se equivoca?</a><a href="deuda.html">Deuda</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#esc">Escenario</a><a href="#modelo">Cómo funciona</a><a href="deuda.html">Deuda</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Escenarios macro</h1>
-<p class="intro">Elegí los supuestos (dólar, tasa, riesgo país, reservas, contexto internacional) y el modelo arma el resto: las relaciones entre las variables salen de la historia argentina o de la teoría, con su error y sus correlaciones. El resultado no es un número sino un abanico de caminos con su probabilidad.</p>
-<div class="meta"><span>Último dato: inflación {e["mes"][5:]}/{e["mes"][:4]} · dólar, tasas y riesgo país al {R["actualizado"][8:10]}/{R["actualizado"][5:7]}</span><span>INDEC · BCRA · Yahoo Finance · REM {rem.get("edicion", "")}</span><span>Por <a href="https://www.linkedin.com/in/zago-pereyra-50bb212b2">Zago Pereyra</a></span></div></div>
-<section class="card" id="resultados"><div class="eti">Escenario</div><h2>Tus supuestos y lo que sale</h2>
-<div id="esc"><div class="lay"><div class="panel" id="esc-panel"></div><div>
-<p class="estado" id="esc-tiempo"></p>
+<p class="intro">Elegí qué pasa con el dólar, la tasa, el riesgo país y el mundo. La herramienta calcula qué pasaría con la inflación, la economía y los salarios, con un rango de lo probable.</p>
+<div class="meta"><span>Último dato de inflación: {e["mes"][5:]}/{e["mes"][:4]}</span><span>INDEC · BCRA · REM {rem.get("edicion", "")}</span><span>Por <a href="https://www.linkedin.com/in/zago-pereyra-50bb212b2">Zago Pereyra</a></span></div></div>
+<section class="card" id="esc">
+<div class="fila pre" id="esc-pre"></div>
+<div class="decs" id="esc-dec"></div>
+<h3 id="esc-kpi-tit"></h3>
 <div class="kpis" id="esc-kpis"></div>
 <div class="graf" id="esc-graf"></div>
-<h3>Fin de cada año</h3><div class="tabla"><table id="esc-anual"></table></div>
-<h3>Probabilidades</h3><div class="prob" id="esc-prob"></div>
-<h3>Resumen para el informe</h3><div class="txt" id="esc-txt"></div>
-<div class="fila" style="margin-top:8px"><button type="button" class="chip" id="esc-copiar">Copiar texto</button><button type="button" class="chip" id="esc-xls">Descargar Excel (supuestos, percentiles, ecuaciones)</button></div>
-</div></div>
-<section id="modelo" style="margin-top:22px"><h3>El modelo: ecuaciones del período elegido</h3>
-<p class="ds-ref">Cada variable depende de otras (mismo mes o mes anterior). Coeficiente: cuánto cambia la variable por cada punto de la otra. "Significativo": si el coeficiente es al menos 2 veces su error (sí), entre 1,65 y 2 (débil) o menos (no: puede ser cero).</p>
-<div class="dos" style="display:grid;grid-template-columns:1.2fr .8fr;gap:18px"><div class="tabla"><table id="esc-ec"><tr><th>Variable</th><th class="n">Coeficiente</th><th class="n">Error</th><th class="n">Significativo</th></tr></table></div>
-<div><h4 style="margin:0 0 6px">Cómo se mueven juntos los errores</h4><div class="tabla"><table class="hm" id="esc-corr"></table></div>
-<p class="ds-ref">Rojo: suben juntos; azul: uno sube cuando el otro baja. Es lo que las ecuaciones no explican pero pasa a la vez (por ejemplo, una corrida mueve riesgo país, dólar y tasa el mismo mes).</p></div></div></section>
-<section id="error" style="margin-top:22px"><h3>¿Cuánto se equivoca? Backtest</h3>
-<p class="ds-ref">Desde cada mes entre 2017 y hace un año: se estima el modelo solo con los datos que había hasta ese mes y se pronostica la inflación de los 12 meses siguientes (sin supuestos del analista: sin saltos ni cambios de política). Se compara con lo que pasó y con el pronóstico ingenuo "los próximos 12 meses = los últimos 12". En verde, cuando el modelo le gana al ingenuo.</p>
+<p class="ley"><span><i style="background:var(--fg);height:2px"></i>Lo que pasó</span><span><i style="background:var(--acento);height:2px"></i>Lo más probable</span><span><i style="background:var(--acento);opacity:.35"></i>Rango probable (8 de cada 10 casos)</span>{'<span><i style="background:#c98a00;border-radius:50%"></i>REM (dólar)</span>' if rem else ''}</p>
+<h3>Resumen para el informe</h3>
+<div class="txt" id="esc-txt"></div>
+<div class="fila" style="margin-top:8px"><button type="button" class="chip" id="esc-copiar">Copiar texto</button><button type="button" class="chip" id="esc-xls">Descargar Excel</button><span class="estado" id="esc-tiempo"></span></div>
+<details class="det"><summary>Más variables, año por año y probabilidades</summary>
+<div class="graf" id="esc-graf2"></div>
+<h4>Fin de cada año (lo más probable y el rango)</h4><div class="tabla"><table id="esc-anual"></table></div>
+<h4>¿Qué tan probable es…? (en 12 meses)</h4><div class="prob" id="esc-prob"></div></details>
+<details class="det"><summary>Ajustes avanzados</summary><div id="esc-panel"></div></details>
+<details class="det" id="modelo"><summary>Cómo funciona y cuánto se equivoca</summary>
+<p>Cada variable depende de otras con relaciones medidas en la historia argentina (o tomadas de la teoría cuando la historia engaña). Además, lo que esas relaciones no explican se mueve en conjunto: una corrida sube a la vez el riesgo país, el dólar y la tasa. Con eso se simulan 1.500 caminos posibles: lo "más probable" es el del medio y el "rango" deja afuera el 10% más alto y el 10% más bajo.</p>
+<h4>¿Cuánto se equivoca? Pronosticando la inflación de 12 meses desde cada mes desde 2017</h4>
 <div class="tabla"><table id="esc-bt"></table></div>
-<p class="ds-ref">Lectura: el modelo funciona bien cuando el régimen no cambia (2024-26) y se equivoca en las crisis (2018-19, 2023), que vienen de decisiones de política (saltos, controles) que solo el analista puede poner como supuesto. Por eso la herramienta separa lo que el modelo sabe (las relaciones) de lo que hay que suponer (la política).</p></section>
-</div>
-<p class="mut">Datos mensuales: inflación (INDEC, vía BCRA), dólar oficial mayorista (A3500), dólar blue (Bluelytics), BADLAR, reservas brutas (BCRA), riesgo país (JP Morgan), EMAE desestacionalizado e índice de salarios (INDEC), VIX, tasa a 10 años de EE.UU. y soja (Yahoo Finance). 2007-2015 queda afuera: el IPC de esos años no es confiable.
-Estimación: mínimos cuadrados robustos (Huber) ecuación por ecuación; en cada período, los coeficientes se apoyan en los de toda la historia con un peso de 24 meses (g-prior), para que los períodos cortos no den coeficientes extremos. En la ecuación del dólar no entran los meses con saltos de más de {12}% (son decisiones, no dinámica).
-Simulación: orden recursivo (contexto internacional → reservas → riesgo país → dólar → brecha → inflación → tasa → actividad → salarios); los errores se sortean con la correlación histórica (Cholesky), con colas de una t de Student si se elige. Cuando fijás el camino del riesgo país, el resto de los errores se sortea condicionado a ese movimiento (hasta 3 desvíos): si baja más de lo que el modelo espera, el dólar y la brecha tienden a bajar, como en la historia. Cuando fijás una variable de política (crawling, salto, tasa) o el contexto internacional, su efecto pasa solo por las ecuaciones (sin condicionar los otros errores, para no volver a meter correlaciones históricas que la teoría reemplazó). Los sorteos usan siempre la misma semilla: al cambiar un supuesto, la diferencia es por el supuesto y no por el azar.
-Limitaciones: relaciones lineales (en una crisis el traslado y la inercia suben); las ecuaciones del riesgo país y de la actividad explican poco (R² bajo: dependen de cosas que no están en el modelo); no hay sector fiscal explícito; las reservas no reaccionan al resto. Es una herramienta para ordenar supuestos y ver su coherencia y su incertidumbre, no un pronóstico.</p>
+<p class="ds-ref">Error absoluto: cuántos puntos se equivocó en promedio. "Ingenuo": suponer que los próximos 12 meses son iguales a los últimos 12. El modelo anda bien cuando no cambia el régimen (2024-26) y mal en las crisis, que vienen de decisiones (devaluaciones, controles) que solo el analista puede suponer.</p>
+<h4>Las relaciones (período elegido)</h4>
+<div class="dos2"><div class="tabla"><table id="esc-ec"></table></div>
+<div><h4 style="margin:0 0 6px">Cómo se mueven juntas las sorpresas</h4><div class="tabla"><table class="hm" id="esc-corr"></table></div><p class="ds-ref">Rojo: suben juntas; azul: una sube cuando la otra baja.</p></div></div>
+<p class="mut">Datos mensuales: inflación (INDEC, vía BCRA), dólar oficial (A3500), blue (Bluelytics), BADLAR y reservas (BCRA), riesgo país (JP Morgan), EMAE e índice de salarios (INDEC), VIX, tasa a 10 años de EE.UU. y soja (Yahoo Finance). Se excluyen 2007-2015 (IPC no confiable) y marzo-agosto de 2020 (pandemia).
+Estimación: mínimos cuadrados robustos (Huber), ecuación por ecuación; los períodos cortos se apoyan en toda la historia (24 meses de peso). Las devaluaciones de más de 12% en un mes no entran en la ecuación del dólar: son decisiones, se ponen como supuesto.
+Simulación: orden recursivo (mundo → reservas → riesgo país → dólar → brecha → inflación → tasa → actividad → salarios), sorpresas con la correlación histórica y colas de t de Student. Siempre los mismos sorteos: al cambiar un supuesto, la diferencia es por el supuesto. Teoría: paridad de tasas, curva IS (Berg, Karam y Laxton 2006), regla de Taylor (1993), tasas de EE.UU. y spreads (Uribe y Yue 2006).
+Limitaciones: relaciones lineales; riesgo país y actividad se explican poco; no hay sector fiscal. Sirve para ordenar supuestos y ver su coherencia e incertidumbre; no es un pronóstico.</p></details>
 </section></main>
 <script type="application/json" id="esc-datos">{datos}</script>{SCRIPT}{SCRIPT_UX}</body></html>"""
 
