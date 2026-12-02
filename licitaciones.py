@@ -96,6 +96,7 @@ ESTILOS = """
 #li tr.exc td:first-child::after{content:' ✎';color:#c98a00}
 #li td input[type=number]{width:62px;font:inherit;text-align:right}
 #li .tabla{max-height:520px;overflow:auto}
+#li tr.tuya td{background:color-mix(in srgb,var(--acento) 10%,transparent)}
 """
 
 SCRIPT = r"""<script>(()=>{
@@ -114,11 +115,11 @@ const INS=[['L3','LECAP 3 meses','fija',3,'#9cc3ee'],['L6','LECAP 6 meses','fija
 const tasa=(t,pl)=>{const v=interp(C[t],pl/12);return v!=null?v:{fija:30,cer:8,dl:5}[t]};
 // escenario macro: inflación y devaluación anuales para los próximos 3 años (mercado: tasa fija contra CER y dólar linked; o REM)
 let esc='mercado';
-function macro(){const inf=[],dev=[];
+function macro(sh){sh=sh||{inf:0};const inf=[],dev=[];
   for(let k=0;k<4;k++){if(esc==='rem'&&E.rem){const r=E.rem.inf,y=String(Y0+k),u=r[y]??r[Object.keys(r).sort().pop()];inf.push(u);dev.push((E.rem.dev||{})[y]??u)}
     else{const t=Math.min(k+1,2),fi=interp(C.fija,t),cr=interp(C.cer,t),dl=interp(C.dl,t);
       const pi=(fi!=null&&cr!=null)?((1+fi/100)/(1+cr/100)-1)*100:25;inf.push(pi);dev.push((fi!=null&&dl!=null)?((1+fi/100)/(1+dl/100)-1)*100:pi)}}
-  return {inf,dev}}
+  return {inf:inf.map(v=>v+sh.inf),dev:dev.map(v=>v+sh.inf)}}
 // cuánto vale al vencer algo emitido en el mes a por pl meses
 function crece(t,r,a,pl,MC){let f=Math.pow(1+r/100,pl/12);if(t!=='fija'){for(let m=a;m<a+pl;m++){const k=Math.min(3,Math.floor(m/12));f*=Math.pow(1+(t==='cer'?MC.inf[k]:MC.dev[k])/100,1/12)}}return f}
 // regla general por defecto: la mezcla de las licitaciones del último año (promedio por mes de cada tipo)
@@ -132,20 +133,24 @@ let colchon0=E.colchon?E.colchon.valor:0;
 const EU=E.usd;let U=EU?{roll:0,tasa:EU.tasa,compra:0,otros:0,des27:EU.desemb,des28:0,netas:EU.netas}:null;
 const anioDe=m=>Y0+Math.floor((M0+m)/12);
 const regla=m=>exc[m]||gen;
-function correr(){const MC=macro();
+// correr(sh, R0): sh = golpe (inflación y devaluación +x por año, tasas de emisión +y el primer año); R0 = regla fija (para comparar)
+function correr(sh,R0){sh=sh||{inf:0,tasa:0};const MC=macro(sh);
+  // deflactor: pesos de cada mes llevados a pesos de hoy
+  const defl=[1];for(let m=1;m<=H+30;m++)defl.push(defl[m-1]*Math.pow(1+MC.inf[Math.min(3,Math.floor((m-1)/12))]/100,1/12));
+  let intReal=0;
   const orig=Array(H).fill(0),detO=Array.from({length:H},()=>[]),nuevo=Array.from({length:H},()=>({})),detN=Array.from({length:H},()=>[]),despues={};
   for(const x of E.items){const m=mesDe(x.vto);if(m<0)continue;const pl=Math.max(0,(new Date(x.vto)-h0)/864e5/30.4);
     const n=Math.round(pl),v=x.g==='tir'?x.b*crece(x.t,x.r,0,n,MC):x.g==='fijo'?x.b:x.g==='inf'?x.b*crece('cer',0,0,n,MC):x.g==='dev'?x.b*crece('dl',0,0,n,MC):x.b*crece(x.t,tasa(x.t,Math.max(1,pl)),0,n,MC);
     if(m<H){orig[m]+=v;detO[m].push([x.tk,v])}else despues.orig=(despues.orig||0)+v}
   let col=colchon0,interes=0,emit=0,plazoP=0;const filas=[];
-  for(let m=0;m<H;m++){const nv=Object.values(nuevo[m]).reduce((a,b)=>a+b,0),vence=orig[m]+nv,R=regla(m),roll=vence*R.roll/100;
+  for(let m=0;m<H;m++){const nv=Object.values(nuevo[m]).reduce((a,b)=>a+b,0),vence=orig[m]+nv,R=R0||regla(m),roll=vence*R.roll/100;
     const sw=Object.values(R.mix).reduce((a,b)=>a+b,0)||1;
-    for(const [id,,t,pl] of INS){const w=(R.mix[id]||0)/sw;if(w<=0)continue;const q=roll*w,r=tasa(t,pl),v=q*crece(t,r,m,pl,MC);interes+=v-q;emit+=q;plazoP+=q*pl;
+    for(const [id,,t,pl] of INS){const w=(R.mix[id]||0)/sw;if(w<=0)continue;const q=roll*w,r=tasa(t,pl)+(m<12?sh.tasa:0)+(t==='fija'?sh.inf:0),v=q*crece(t,r,m,pl,MC);interes+=v-q;intReal+=v/defl[m+pl]-q/defl[m];emit+=q;plazoP+=q*pl;
       if(m+pl<H){nuevo[m+pl][id]=(nuevo[m+pl][id]||0)+v;detN[m+pl].push([id,m,v])}else despues[id]=(despues[id]||0)+v}
     col+=roll-vence;
     // dólares que el Tesoro le compra al BCRA: se pagan con pesos del colchón (al dólar de ese mes)
     if(U&&U.compra>0){const tcm=E.tc*Math.pow(1+MC.dev[0]/100,Math.min(m,12)/12)*(m>12?Math.pow(1+MC.dev[1]/100,(m-12)/12):1);col-=U.compra*tcm/1e6}
-    filas.push({m,orig:orig[m],nuevo:nv,vence,roll:R.roll,renueva:roll,col,exc:!!exc[m]})}
+    filas.push({m,orig:orig[m],nuevo:nv,vence,roll:R.roll,renueva:roll,col,exc:!R0&&!!exc[m]})}
   // ---- dólares ----
   let fu=null;
   if(U){let c=EU.deposito+U.otros,deuda=0;fu=[];
@@ -153,7 +158,18 @@ function correr(){const MC=macro();
     for(let m=0;m<H;m++){const priv=EU.priv[m]||0,org=EU.org[m]||0,ref=priv*U.roll/100,int=deuda*U.tasa/100/12;
       const des=anioDe(m)===2027?U.des27/n27:anioDe(m)===2028?U.des28/n28:0;
       deuda+=ref;c+=ref+des+U.compra-priv-org-int;fu.push({m,priv,org,ref,int,des,compra:U.compra,c})}}
-  return {filas,nuevo,detO,detN,despues,interes,emit,plazo:emit?plazoP/emit:0,MC,fu}}
+  const v2=filas.slice(12).reduce((a,f)=>a+f.vence/defl[f.m],0),min=Math.min(...filas.map(f=>f.col));
+  return {filas,nuevo,detO,detN,despues,interes,intReal,v2,min,emit,plazo:emit?plazoP/emit:0,MC,fu}}
+// costo y riesgo: tu plan contra otras formas de renovar (misma renovación %, sin excepciones)
+const GOLPE={inf:10,tasa:5};
+function evaluar(R0){const b=correr(null,R0),e=correr(GOLPE,R0);return {costo:b.intReal,estres:e.intReal-b.intReal,plazo:b.plazo,v2:b.v2/12,min:b.min}}
+function comparar(){const filas=[['Tu plan',null,true]].concat(Object.entries(PRE).map(([k,[n,m]])=>[n,{roll:gen.roll,mix:m},false])).map(([n,R,tu])=>({n,tu,...evaluar(R)}));
+  const mejor=(k,menor)=>{const v=filas.map(f=>f[k]);if(Math.max(...v)-Math.min(...v)<.05)return null;return filas.reduce((a,f)=>(menor?f[k]<a[k]:f[k]>a[k])?f:a,filas[0]).n};
+  const b={costo:mejor('costo',1),estres:mejor('estres',1),plazo:mejor('plazo',0),v2:mejor('v2',1),min:mejor('min',0)};
+  const td=(f,k,txt)=>`<td class="n"${b[k]===f.n?' style="color:var(--gana);font-weight:700"':''}>${txt}</td>`;
+  $('li-comp').innerHTML='<tr><th>Cómo se renueva</th><th class="n">Costo: intereses (billones de $ de hoy)</th><th class="n">Riesgo: costo extra si sale mal</th><th class="n">Plazo promedio de lo emitido</th><th class="n">Hay que licitar por mes, 2.º año (billones de hoy)</th><th class="n">Colchón más bajo</th></tr>'+
+    filas.map(f=>`<tr class="${f.tu?'tuya':''}"><td>${f.tu?'<b>Tu plan</b>':f.n}</td>${td(f,'costo',nf(f.costo,1))}${td(f,'estres','+'+nf(f.estres,1))}${td(f,'plazo',nf(f.plazo,1)+' meses')}${td(f,'v2',nf(f.v2,1))}${td(f,'min',nf(f.min,1))}</tr>`).join('');
+  window.DEUDA=window.DEUDA||{};DEUDA.licComp=filas.map(f=>[f.n,+f.costo.toFixed(2),+f.estres.toFixed(2),+f.plazo.toFixed(1),+f.v2.toFixed(2),+f.min.toFixed(2)])}
 function dibujar(){const S=correr(),F=S.filas;
   // gráfico: lo que vence cada mes (lo que ya existía + lo emitido en la simulación, por instrumento) y el colchón
   const g=$('li-graf'),W=Math.max(g.clientWidth,320),Hh=W<600?250:300,ml=44,mr=10,mt=14,mb=26;
@@ -185,6 +201,7 @@ function dibujar(){const S=correr(),F=S.filas;
     `<tr><td colspan="7" style="color:var(--mut)">Después de ${labL(H-1)} vencen $ ${nf(Object.values(S.despues).reduce((a,b)=>a+b,0),1)} billones más (lo que ya existía y lo emitido a plazos largos).</td></tr>`;
   $('li-macro').innerHTML=`Lo que se paga al vencer: calculado con el precio y la TIR de cada bono, o con su tasa de emisión, para el ${E.exacto}% del monto; el resto (bonos sin precio, con cupones o a tasa variable), aproximado con la curva. Escenario ${esc==='rem'?'REM':'de mercado'}: inflación ${S.MC.inf.slice(0,2).map(v=>nf(v,0)+'%').join(' y ')} y devaluación ${S.MC.dev.slice(0,2).map(v=>nf(v,0)+'%').join(' y ')} en los próximos 2 años (para CER y dólar linked). Tasas de emisión: las de hoy de la curva para cada plazo (${INS.map(([id,,t,pl])=>id+' '+nf(tasa(t,pl),1)+'%').join(', ')}).`;
   if(S.fu)dolares(S);
+  comparar();
   window.DEUDA=window.DEUDA||{};DEUDA.lic={filas:F.map(f=>[labL(f.m),+f.orig.toFixed(2),+f.nuevo.toFixed(2),+f.vence.toFixed(2),f.roll,+f.renueva.toFixed(2),+f.col.toFixed(2)]),gen:{...gen,mix:{...gen.mix}},exc:JSON.parse(JSON.stringify(exc))}}
 function dolares(S){const F=S.fu,g=$('li-graf-usd'),W=Math.max(g.clientWidth,320),Hh=W<600?230:270,ml=50,mr=10,mt=14,mb=26;
   const y1=Math.max(...F.map(f=>f.priv+f.org+f.int),...F.map(f=>f.c),1)*1.1,y0=Math.min(0,...F.map(f=>f.c))*1.1;
@@ -256,6 +273,9 @@ def seccion(datos: dict | None) -> str:
 <div class="ley"><span><i style="background:#8a8a94"></i>Lo que ya existía</span><span><i style="background:#9cc3ee"></i>LECAP 3m</span><span><i style="background:#5b9be0"></i>LECAP 6m</span><span><i style="background:#2f6fbf"></i>LECAP 12m</span><span><i style="background:#173f78"></i>BONCAP 24m</span><span><i style="background:#e3a64a"></i>CER 12m</span><span><i style="background:#b45309"></i>CER 24m</span><span><i style="background:#7b3fa0"></i>Dólar linked 6m</span><span><i style="background:var(--pierde);height:3px"></i>Colchón</span><span>· billones de pesos de cada mes</span></div>
 <div id="li-graf"></div>
 <p class="ds-ref" id="li-macro"></p>
+<h3>¿Cuánto cuesta y qué tan riesgoso es tu plan?</h3>
+<p class="ds-ref">Tu plan contra otras formas de renovar lo mismo (con el mismo % de renovación, sin tus excepciones). <b>Costo</b>: intereses de lo que se emite en los 24 meses, en pesos de hoy (descontada la inflación). <b>Riesgo</b>: cuánto más cuesta si la inflación y el dólar suben 10 puntos más por año y las tasas de emisión 5 puntos más el primer año. <b>Riesgo de refinanciamiento</b>: cuánto hay que salir a licitar por mes. En verde, lo mejor de cada columna: en general hay que elegir, porque lo corto es más barato y más riesgoso para renovar, y lo largo al revés.</p>
+<div class="tabla"><table id="li-comp"></table></div>
 <details class="detalle" open><summary>Mes a mes (podés cambiar el % de cada mes en la tabla)</summary><div class="tabla"><table id="li-tabla"></table></div></details>
 </div>
 <div id="li-usd" hidden>
