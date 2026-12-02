@@ -102,7 +102,7 @@ def _serie(h, patron):
     return hoy, (anual[-1][1] if anual else None)
 
 
-def html(d: dict, estrategia: str = "", sd: dict | None = None, liquidez: str = "") -> str:
+def html(d: dict, estrategia: str = "", sd: dict | None = None, liquidez: str = "", proyeccion: str = "") -> str:
     a = d["acreedores"]
     pib_usd = a["total"][0] / a["total"][1] * 100
     h = d["historia"]
@@ -204,15 +204,16 @@ Rollover: no se calcula, porque los comunicados no informan todo lo que vencía 
     from pagina import ESTILO_UX, SCRIPT_UX   # mismos colores y tema claro/oscuro que la página de bonos
     from estrategia import ESTILOS as ES_EST
     from liquidez import ESTILOS as LQ_EST
+    from sostenibilidad import ESTILOS as SO_EST
     from sostenibilidad import ESTILOS as _so  # noqa: F401
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor de deuda pública</title>
 <meta name="description" content="La deuda pública argentina con datos oficiales, instrumento por instrumento: composición, indicadores de riesgo, vencimientos y proyección. Se actualiza solo.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}</style></head><body>
+<style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}{SO_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="index.html#publicas">Proyección</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="#sostenibilidad">Proyección y estrés</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>
@@ -264,8 +265,7 @@ Año a año: capital (cuadro A.3.7), incluida la deuda dentro del Estado. Todo a
 <p class="mut">Secretaría de Finanzas, {d["fuente"]}: cuadros A.1.7 (pesos), A.1.8 (CER) y A.1.9 (moneda extranjera). Valor nominal actualizado (con CER o capitalización) en millones de US$ al tipo de cambio de la fecha de los datos. No incluye préstamos de organismos internacionales, que figuran como total en la sección "La deuda hoy". Bono, precio y TIR: los del mercado de hoy (data912), cuando el instrumento cotiza; en dólares, precio y TIR de la especie en dólares MEP; CER, TIR real; tasa fija, TIR nominal.</p></section>
 
 {estrategia}
-<section class="card"><div class="eti">Proyección</div><h2>¿Y la deuda a 10 años?</h2>
-<p class="lead">La proyección de la deuda a 10 años (escenarios, estrés, abanico, parada súbita) está en <a href="index.html#publicas">Finanzas públicas</a>.</p></section>
+{proyeccion}
 <footer class="pie"><span>Hecho por <a href="https://www.linkedin.com/in/zago-pereyra-50bb212b2">Zago Pereyra</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="index.html">Monitor de bonos</a></footer>
 </main>
 <script type="application/json" id="dp-datos">{json.dumps(datos, ensure_ascii=False).replace("</", "<\\/")}</script>{SCRIPT}{SCRIPT_UX}</body></html>"""
@@ -294,5 +294,12 @@ def escribir(sim: dict | None, so: dict | None) -> None:
         lq = LQ.seccion(LQ.exportar(d, sd))
     except Exception as e:  # noqa: BLE001
         print("liquidez:", e)
-    (BASE / "docs" / "deuda.html").write_text(html(d, est, sd, lq), encoding="utf-8")
+    pr = ""
+    try:
+        import sostenibilidad as SOS
+        if so:
+            pr = '<section class="card" id="proyeccion"><div class="eti">Proyección y estrés</div>' + SOS.seccion(so) + "</section>"
+    except Exception as e:  # noqa: BLE001
+        print("proyección:", e)
+    (BASE / "docs" / "deuda.html").write_text(html(d, est, sd, lq, pr), encoding="utf-8")
     print("página: deuda.html")

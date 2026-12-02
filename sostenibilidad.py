@@ -133,6 +133,10 @@ def leer_excel(xlsx: Path) -> dict:
     total = [r for r in filas if r and any(isinstance(x, str) and x.strip() == "Deuda Bruta de la Administración Central" for x in r[:3])]
     out["historia"] = [[e, round(float(v) * 100, 2)] for e, v in zip(etiquetas, total[0][i0:]) if isinstance(v, (int, float))]
     out["periodo"] = out["historia"][-1][0]
+    ext = [r for r in filas if r and any(isinstance(x, str) and x.strip().startswith("Deuda Externa de la Administraci") for x in r[:3])]
+    if len(ext) >= 2:
+        vals = [float(x) for x in ext[1][i0:] if isinstance(x, (int, float))]
+        out["perfil"] = {"externa": round(vals[-1] * 100, 1) if vals else None}
     # A.1.5: tasa promedio que paga hoy cada tipo (la primera cifra de cada fila)
     tasas = {}
     for r in wb["A.1.5"].iter_rows(values_only=True):
@@ -258,7 +262,7 @@ def exportar(sim: dict | None) -> dict | None:
                 usd = sim["embi"] / 100 + g["ust10"]["puntos"][-1][1]
         except Exception:  # noqa: BLE001
             pass
-        mkt = {"usd": usd or mediana("usd", "tir_mep"), "usd_fuente": "riesgo país + Treasury 10 años" if usd else "mediana de los bonos en dólares",
+        mkt = {"embi": sim.get("embi"), "usd": usd or mediana("usd", "tir_mep"), "usd_fuente": "riesgo país + Treasury 10 años" if usd else "mediana de los bonos en dólares",
                "pesos": mediana("pesos", "tir"), "cer": mediana("cer", "tir"), "infl_mensual": (sim.get("neutro") or {}).get("infl")}
     base["mercado"] = mkt
     return base
@@ -335,6 +339,7 @@ function proyectar(s,pbO,sh){
     const extra=s.beta*(mercado()-m0)/100+(e?e.sp:0)+(s.ps>0?4:0);
     const fxF=(i)=>(1+i/100)*(1+dq)/((1+PI/100)*(1+g)), rF=r=>(1+r/100)/(1+g);
     if(t===1&&s.sorp>0){P.pe/=1+s.sorp/100;Ag.pe/=1+s.sorp/100}
+    if(e&&e.cont)P.pe+=e.cont;   // pasivos contingentes (ej.: rescate bancario): deuda nueva en pesos con privados
     const sumA=tot();
     P.fx*=fxF(HOY.usd+(s.iusd+extra-HOY.usd)*w);
     // sorpresa de inflación el primer año: licúa la deuda en pesos sin ajuste; después el mercado pide más tasa en pesos
@@ -462,6 +467,33 @@ raiz.addEventListener('click',e=>{const b=e.target.closest('[data-e],[data-v],[d
   else if(b.dataset.e){st={...base,...ESC[b.dataset.e][1]};raiz.querySelectorAll('[data-e]').forEach(c=>c.classList.toggle('on',c===b))}
   else{vista=b.dataset.v;raiz.querySelectorAll('[data-v]').forEach(c=>c.classList.toggle('on',c===b))}todo()});
 $('ds-ref').innerHTML=`Tasa que paga hoy la deuda (promedio): dólares ${nf(HOY.usd,1)}% · organismos ${nf(HOY.multi,1)}% · CER ${nf(HOY.cer,1)}% real · pesos ${nf(HOY.pesos,1)}% real. Lo que pide hoy el mercado para deuda nueva: dólares ${nf(MKT.usd,1)}% (${K.usd_fuente||''}) · CER ${nf(MKT.cer,1)}% real · pesos ${nf(MKT.pesos,1)}% real. Ya renovado a tasa de mercado (según los vencimientos): en pesos ${nf(renovPe[0]*100,0)}% a fin de ${anio0}, ${nf(renovPe[1]*100,0)}% a fin de ${anio0+1}; en moneda extranjera ${nf(renovFx[0]*100,0)}% y ${nf(renovFx[1]*100,0)}%.`;
+// ---------- Pruebas de estrés estandarizadas (marco del FMI para países con acceso al mercado, 2013) ----------
+// Cada una se aplica sobre tus supuestos (el camino único): crecimiento −1 desvío (5 pp) 2 años; tasa +200 pb; superávit −1 pp
+// 2 años; dólar real +30% el primer año; pasivos contingentes: 10% del PIB de deuda nueva y crecimiento −1 desvío 2 años; combinado.
+const PRUEBAS=[['base','Tus supuestos',()=>null],
+  ['g','Crecimiento',t=>t<2?{g:-5,dq:0,sp:0,rp:0,pb:0}:null],
+  ['i','Tasa +200 pb',()=>({g:0,dq:0,sp:2,rp:2,pb:0})],
+  ['pb','Superávit −1 pp',t=>t<2?{g:0,dq:0,sp:0,rp:0,pb:-1}:null],
+  ['fx','Dólar real +30%',t=>t===0?{g:0,dq:30,sp:0,rp:0,pb:0}:null],
+  ['cont','Pasivos contingentes',t=>t<2?{g:-5,dq:0,sp:0,rp:0,pb:0,cont:t===0?10:0}:null],
+  ['comb','Combinado',t=>({g:t<2?-5:0,dq:t===0?30:0,sp:2,rp:2,pb:t<2?-1:0})]];
+const V3=M.vencimientos||{},pe3=V3.pesos||[],fx3=V3.fx||[],int3=(((V3.bloques||{})['TOTAL']||{}).interés)||[];
+function nbf(r,sh){ // necesidades brutas de financiamiento por año (1 a 3), % del PIB: capital que vence + intereses − superávit
+  const out=[];let pibR=1,q=1;for(let t=1;t<=3;t++){const e=sh?sh[t-1]:null;pibR*=1+(st.g+(e?e.g:0))/100;q*=1+(e?e.dq:0)/100+(t===1?st.dq/100:0);
+    const cap=((pe3[t]||0)+(fx3[t]||0)*q)*1000,inte=(int3[t]||0)*1000;out.push((cap+inte)/(pibM*pibR)*100-(st.pb+(e?e.pb:0)))}return Math.max(...out)}
+function estres(){const filas=PRUEBAS.map(([id,n,f])=>{const sh=Array.from({length:N},(_,t)=>f(t));const usa=sh.some(Boolean)?sh.map(x=>x||{g:0,dq:0,sp:0,rp:0,pb:0}):null;
+    const r=proyectar(st,null,usa);return {id,n,max:Math.max(...r.map(p=>p[1])),fin:r[N][1],nbf:nbf(r,usa)}});
+  const UD=70,UN=15,celda=(v,u)=>`<td class="n" style="background:${v>u?'rgba(200,50,30,.18)':'rgba(47,138,78,.14)'}">${nf(v,0)}%</td>`;
+  $('ds-estres').innerHTML='<tr><th>Prueba</th>'+filas.map(f=>`<th class="n">${f.n}</th>`).join('')+'</tr>'+
+    `<tr><td>Deuda máxima en 10 años (umbral ${UD}%)</td>${filas.map(f=>celda(f.max,UD)).join('')}</tr>`+
+    `<tr><td>Deuda en ${anio0+N}</td>${filas.map(f=>`<td class="n">${nf(f.fin,0)}%</td>`).join('')}</tr>`+
+    `<tr><td>Necesidades de financiamiento, máx. 3 años (umbral ${UN}%)</td>${filas.map(f=>celda(f.nbf,UN)).join('')}</tr>`;
+  const K2=M.mercado||{},hist=M.historia||[],sh=(id)=>null;
+  const ext=(M.perfil||{}).externa, fx=(dP*fp.fx+dA*fa.fx+dM)/(dP+dA+dM)*100;
+  const perfil=[['Riesgo país (pb)',K2.embi,200,600,0],['Deuda en moneda extranjera (% de la deuda)',fx,20,60,0],['Deuda en manos de no residentes (% de la deuda)',ext,15,45,0]];
+  $('ds-perfil').innerHTML='<tr><th>Perfil de la deuda</th><th class="n">Hoy</th><th class="n">Bajo riesgo hasta</th><th class="n">Alto riesgo desde</th></tr>'+
+    perfil.filter(x=>x[1]!=null).map(([n,v,a,b])=>`<tr><td>${n}</td><td class="n" style="background:${v>=b?'rgba(200,50,30,.18)':v>=a?'rgba(201,138,0,.18)':'rgba(47,138,78,.14)'}"><b>${nf(v,0)}</b></td><td class="n">${a}</td><td class="n">${b}</td></tr>`).join('')}
+const _todo=todo;todo=function(){_todo();estres()};
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{todo();vencimientos()},150)});todo();vencimientos();
 })()</script>"""
 
@@ -515,6 +547,10 @@ En cada una, los años traen sorpresas (crecimiento, dólar, riesgo país, tasa 
 <div class="ley" id="ds-ley"></div>
 <div id="ds-graf"></div>
 <p class="ds-ref" id="ds-ref"></p>
+<h3>Pruebas de estrés estandarizadas (al estilo del FMI)</h3>
+<p class="ds-ref">Cada columna aplica un golpe estándar sobre tus supuestos. Rojo: pasa el umbral del FMI para emergentes. Cambiá los supuestos de arriba y la tabla se recalcula.</p>
+<div class="tabla"><table id="ds-estres"></table></div>
+<div class="tabla" style="margin-top:10px"><table id="ds-perfil"></table></div>
 <h3>¿La deuda se achica sola? Tasa real menos crecimiento, año por año</h3>
 <p class="ds-ref" id="ds-rg-txt"></p>
 <div id="ds-rg"></div>
@@ -529,6 +565,10 @@ Cada año, por grupo: d' = d × (1 + tasa) / (1 + crecimiento); en moneda extran
 Montos: la Secretaría de Finanzas expresa toda la deuda en dólares, también la que está en pesos (al tipo de cambio de fin de período). Tasas: la deuda con privados pasa de la tasa que paga hoy a la de mercado a medida que vence, por separado en pesos y en moneda extranjera (perfil oficial de vencimientos, A.3.7); los organismos (FMI, BID, Banco Mundial y bilaterales) siguen cobrando su tasa;
 la deuda con organismos del propio Estado (BCRA, FGS, Banco Nación) se renueva a la tasa que paga hoy. Tasa de mercado en dólares: riesgo país + Treasury a 10 años; en pesos y CER, la mediana de las TIR de la página
 (en pesos, menos la inflación que descuenta el mercado a 3 meses, anualizada: es solo una referencia para 10 años). Dólar linked y euros se tratan como moneda extranjera.
+Pruebas de estrés: inspiradas en el marco de sostenibilidad de deuda del FMI para países con acceso al mercado de 2013 (reemplazado en 2021 por el marco de riesgo soberano: se usan como referencia).
+Golpes: crecimiento un desvío menos (5 pp) 2 años; tasa +200 pb sobre la deuda nueva; superávit primario 1 pp menos 2 años; dólar real +30% el primer año; pasivos contingentes: 10% del PIB de deuda nueva y crecimiento un desvío menos 2 años; combinado: todos menos los contingentes.
+Umbrales: deuda 70% del PIB y necesidades brutas de financiamiento 15% del PIB por año; perfil: riesgo país 200/600 pb, deuda en moneda extranjera 20/60% y en manos de no residentes 15/45% de la deuda.
+Necesidades de financiamiento: capital que vence (perfil oficial, incluye LECAP que se renuevan y deuda dentro del Estado) más intereses, menos el superávit; la parte en moneda extranjera sube con el dólar real.
 Riesgo país: la tasa de la deuda nueva en dólares sube lo que elijas (pb) por cada punto del PIB que la deuda con privados y organismos quede por encima de la de hoy (por defecto 5 pb; las estimaciones para emergentes suelen ir de 2 a 10 pb, más en países con historia de default).
 Abanico: 500 caminos con sacudones anuales calibrados con la historia (crecimiento 2004-2025: promedio 2,2% y desvío de 5,5 pp; dólar real: sacudones de ~18% que se corrigen a la mitad en unos 2 años; riesgo país ~300 pb y tasa real en pesos ±3 pp, ambos persistentes; superávit ±1 pp), con un factor común (correlación 0,5, elegida, no estimada) para que los años malos vengan juntos. Es una calibración simple, no un modelo estimado: los resultados se informan redondeados ("en X de cada 100 caminos") porque con 500 caminos el error de simulación es de 2 a 3 puntos. No incluye reestructuraciones: en los caminos más altos, antes habría una.
 Tesoro + BCRA (Sargent y Wallace): a la deuda bruta se le resta la que tiene el BCRA (títulos públicos, incluidas las letras intransferibles, y adelantos transitorios: datos.gob.ar, último dato publicado {bc.get("fecha_tenencias", "–")}, al dólar oficial de esa fecha)
