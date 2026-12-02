@@ -48,16 +48,21 @@ def leer_comunicados() -> list[dict]:
         total = (_num(m.group(1)) * (1e6 if m.group(2) == "billones" else 1)) if m else None    # millones de pesos
         mo = re.search(r"ofertas por un total de valor efectivo (?:de )?(?:\$|VN)\s*([\d.,]+)\s*(billones|millones)", t)
         ofertado = (_num(mo.group(1)) * (1e6 if mo.group(2) == "billones" else 1)) if mo else None
-        ins, seccion = [], ""
+        ins, seccion, conv = [], "", False
         for i, x in enumerate(lineas):
             if re.match(r"^[a-z]\) Instrumento", x):
                 seccion = x.lower()
+            if re.match(r"^[A-Z]\) Licitaci[oó]n (por|de) (la )?conversi", x) or x.upper().startswith("CONVERSIÓN"):
+                conv = True                         # lo que sigue es un canje, no la licitación por efectivo
             mt = re.search(r"\(([A-Z0-9]{4,6})\s*[–-]\s*(nueva|reapertura)", x)
-            if not mt:
-                continue
+            sin_tk = None
+            if not mt:                              # instrumento nuevo todavía sin ticker: "(nuevo)" / "(nueva)"
+                sin_tk = re.search(r"\((nuev[oa])\)", x)
+                if not sin_tk or not _fecha_texto(x):
+                    continue
             celdas = []
             for y in lineas[i + 1:i + 12]:
-                if re.search(r"\([A-Z0-9]{4,6}\s*[–-]", y) or y.startswith("(*)"):
+                if re.search(r"\([A-Z0-9]{4,6}\s*[–-]|\(nuev[oa]\)", y) or y.startswith("(*)"):
                     break
                 mm = MONEY.match(y)
                 if mm:
@@ -70,14 +75,23 @@ def leer_comunicados() -> list[dict]:
                 continue
             vto = _fecha_texto(x)
             dl_nombre = bool(re.search(r"VINCULAD|LINKED|DUAL", x.upper()))
-            moneda = "usd" if plata[-1][0] == "USD" and "linked" not in seccion and "dual" not in seccion and not dl_nombre else \
+            usd_puro = plata[2][0] == "USD" and not re.search(r"VINCULAD|LINKED|DUAL", x.upper())
+            moneda = "usd" if usd_puro else "usd" if plata[-1][0] == "USD" and "linked" not in seccion and "dual" not in seccion and not dl_nombre else \
                      "dl" if plata[-1][0] == "USD" else "cer" if "cer" in seccion or "CER" in x else "tamar" if "tamar" in seccion or "TAMAR" in x else "fija"
-            out_i = {"ticker": mt.group(1), "nueva": mt.group(2) == "nueva", "nombre": x.split("(")[0].strip(), "vto": vto.isoformat() if vto else None,
+            tk = mt.group(1) if mt else ("DUAL" if "DUAL" in x.upper() else "NUEVO") + " " + vto.strftime("%d/%m/%y")
+            out_i = {"ticker": tk, "nueva": (mt.group(2) == "nueva") if mt else True, "sin_ticker": not mt, "canje": conv, "nombre": x.split("(")[0].strip(), "vto": vto.isoformat() if vto else None,
                      "moneda": moneda, "vno_adj": plata[1][1], "ve_adj": plata[2][1] if plata[2][0] == "$" else None, "vno_circ": plata[-1][1],
-                     "tem": _tem(pct) if moneda == "fija" else None}
+                     "tem": _tem(pct) if moneda == "fija" else None,
+                     # para el informe de la licitación: lo ofertado, la TIREA de corte y si hubo prorrateo
+                     "vno_of": plata[0][1], "tirea": pct[-1] if pct else None, "ve_mon": plata[2][0],
+                     "prorrateo": "(***)" in x or "prorrat" in " ".join(lineas[i + 1:i + 9]).lower()}
             ins.append(out_i)
         if ins:
-            out.append({"fecha": fecha.isoformat(), "archivo": f.name, "total_ve": total, "ofertado_ve": ofertado, "instrumentos": ins})
+            mn = re.search(r"Cantidad de Ofertas Recibidas\s*\|\s*([\d.]+)\s*\|(?:\s*([\d.]+)\s*\|)?(?:\s*([\d.]+)\s*\|)?", t)
+            n_of = int(_num([g for g in mn.groups() if g][-1])) if mn else None
+            mtc = re.search(r"Pesos\s*/\s*USD\s*([\d.]+,\d+)", t)
+            out.append({"fecha": fecha.isoformat(), "archivo": f.name, "total_ve": total, "ofertado_ve": ofertado, "instrumentos": ins,
+                        "ofertas": n_of, "tc": _num(mtc.group(1)) if mtc else None, "titulo": lineas[3] if len(lineas) > 3 else ""})
     return sorted(out, key=lambda c: c["fecha"])
 
 
@@ -110,6 +124,8 @@ def armar(dd: dict, sim: dict | None) -> dict:
     ultimo, emision = {}, {}
     for c in com:
         for x in c["instrumentos"]:
+            if x.get("sin_ticker"):
+                continue
             if x["nueva"] and x["ticker"] not in emision:
                 emision[x["ticker"]] = (c["fecha"], x.get("tem"))
             if c["fecha"] > fin_trim.isoformat():

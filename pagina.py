@@ -13,6 +13,7 @@ Correr: python pagina.py  -> docs/index.html (o docs/preliminar.html con la rued
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -470,6 +471,14 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
         deuda_pagina.escribir(sim_datos, so_datos)
     except Exception as e:  # noqa: BLE001
         print("deuda.html:", e)
+    try:   # página aparte: Escenarios macro (docs/escenarios.html); las series se bajan una vez por día
+        import macro_datos
+        if not macro_datos.DEST.exists() or json.loads(macro_datos.DEST.read_text(encoding="utf-8")).get("actualizado") != date.today().isoformat():
+            macro_datos.bajar()
+        import escenarios_pagina
+        escenarios_pagina.escribir()
+    except Exception as e:  # noqa: BLE001
+        print("escenarios.html:", e)
     tiles = []
     if rp:
         sr = rp["serie"]

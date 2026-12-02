@@ -226,8 +226,7 @@ def html(d: dict, estrategia: str = "", sd: dict | None = None, liquidez: str = 
 <div class="kpis"><div class="kpi"><small>Vence en pesos en 90 días</small><b>$ {_n(tot_p * tc / 1e6, 1)} billones</b><span>US$ {_n(tot_p / 1000, 1)} mil millones; se renueva en las licitaciones</span></div>
 <div class="kpi"><small>Hay que pagar en dólares en 90 días</small><b>US$ {_n(tot_d / 1000, 1)} mil M</b><span>bonos en dólares con privados (sin organismos)</span></div></div>
 <div class="tabla-scroll" style="max-height:360px"><table><tr><th>Fecha</th><th>Qué</th><th>Moneda</th><th class="n">Monto</th><th class="n">Mill. US$</th></tr>{filas_cal}</table></div>
-<h3>Cómo vienen las licitaciones: demanda</h3>
-<div class="tabla"><table><tr><th>Licitación</th><th class="n">Ofertado (billones)</th><th class="n">Adjudicado (billones)</th><th class="n">Ofertas por cada $ adjudicado</th><th>Instrumentos</th></tr>{filas_dem}</table></div>
+<p class="ds-ref">Cómo salió cada licitación (demanda, tasas contra el mercado, plazo): <a href="#lic-informe">Informe de cada licitación</a>.</p>
 <h3>Títulos y letras al día, por moneda (sin la deuda dentro del Estado)</h3>
 <div class="tabla"><table><tr><th>Moneda</th><th class="n">Mil millones de US$</th><th class="n">% del PIB</th></tr>{filas_st}</table></div>
 <p class="mut">Stock al día: el oficial de la Secretaría de Finanzas al {d.get("periodo", "")}, actualizado con el "valor nominal en circulación" que publica cada comunicado de licitación ({n_lic} instrumentos tomados de las licitaciones; {sd["comunicados"]} comunicados leídos). Montos en pesos a dólares al A3500 de hoy ($ {_n(tc, 2)}); valor de mercado cuando el instrumento cotiza.
@@ -245,7 +244,7 @@ Rollover: no se calcula, porque los comunicados no informan todo lo que vencía 
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}{SO_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#dia">90 días</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#licitaciones"><b>Simulador</b></a><a href="#proyeccion">Sostenibilidad</a><a href="#exportar">Exportar</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#lic-informe"><b>Licitaciones</b></a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#licitaciones"><b>Simulador</b></a><a href="#proyeccion">Sostenibilidad</a><a href="#exportar">Exportar</a><a href="escenarios.html">Escenarios</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>
@@ -311,13 +310,15 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&
 const hoy=new Date().toISOString().slice(0,10);
 const filasDOM=sel=>[...document.querySelectorAll(sel+' tr')].map(tr=>[...tr.children].map(td=>td.innerText.replace(/\s+/g,' ').trim()));
 // ---------- Excel (SpreadsheetML: Excel lo abre como libro con varias hojas, sin librerías) ----------
-function celda(v){{const n=typeof v==='number'&&isFinite(v);return `<Cell><Data ss:Type="${{n?'Number':'String'}}">${{n?v:esc(v)}}</Data></Cell>`}}
+function celda(v){{const n=typeof v==='number'&&isFinite(v);return `<Cell><Data ss:Type="${{n?'Number':'String'}}">${{n?v:v==null?'':esc(v)}}</Data></Cell>`}}
 function hoja(nombre,filas){{return `<Worksheet ss:Name="${{esc(nombre).slice(0,31)}}"><Table>${{filas.map(f=>`<Row>${{f.map(celda).join('')}}</Row>`).join('')}}</Table></Worksheet>`}}
 $('ex-xls').onclick=()=>{{const X=window.DEUDA||{{}},hojas=[];
   const p=X.proy;if(p){{hojas.push(hoja('Supuestos',[['Supuesto','Valor']].concat(Object.entries(p.st).map(([k,v])=>[k,v])).concat([['vista',p.vista],['fecha',hoy]])));
     hojas.push(hoja('Proyeccion',[['Año','Total % PIB','Privados','Organismos internacionales','Estado / otros']].concat(p.filas)))}}
   if(X.estres)hojas.push(hoja('Estres',[['Prueba','Deuda máxima 10 años','Deuda final','Necesidades de financiamiento máx. 3 años']].concat(X.estres.filas.map(f=>[f.n,+f.max.toFixed(1),+f.fin.toFixed(1),+f.nbf.toFixed(1)]))));
   if(X.estr)hojas.push(hoja('Estrategias',[['Estrategia','Costo % PIB/año','Riesgo de costo','Deuda al final % PIB','% moneda extranjera','% CER','% vence 12 meses','Vida promedio','% colocado como se quería']].concat(X.estr.filas.map(f=>[f.n,+f.costo.toFixed(2),+f.riesgo.toFixed(2),+f.deuda.toFixed(1),+f.fx.toFixed(1),+f.cer.toFixed(1),+f.v12.toFixed(1),+f.vida.toFixed(2),+f.ok.toFixed(0)])).concat([[],['Mezcla de tu estrategia (%)']]).concat(Object.entries(X.estr.mix))));
+  if(X.informe){{hojas.push(hoja('Licitacion '+X.informe.fecha,[['Instrumento','Tipo','Vence','Dias','Colocado (billones $)','Ofertado/adjudicado','TEM %','TIREA corte %','Mercado dia anterior %','Diferencia (pb)']].concat(X.informe.filas).concat([[],['Resumen',X.informe.texto]])));
+    hojas.push(hoja('Licitaciones serie',[['Fecha','Adjudicado (billones)','Ofertado (billones)','Demanda (ofertado/adjudicado)','Plazo promedio (dias)','% vence despues de oct-2027','Corte vs mercado (pb)','% tasa fija','% CER','% TAMAR','% dolar linked','% dual','% dolares']].concat(X.informe.hist)))}}
   if(X.licComp)hojas.push(hoja('Costo y riesgo',[['Cómo se renueva','Intereses (billones $ de hoy)','Costo extra en estrés','Plazo promedio (meses)','Licitar por mes 2.º año (billones de hoy)','Colchón más bajo']].concat(X.licComp)));
   if(X.licUSD)hojas.push(hoja('Simulador dolares',[['Mes','Bonistas (US$ M)','Organismos','Intereses bono nuevo','Refinanciado','Desembolsos','Compras al BCRA','Colchón al cierre']].concat(X.licUSD)));
   if(X.lic)hojas.push(hoja('Licitaciones',[['Mes','Vence lo que ya existía (billones $)','Vence lo emitido en la simulación','Total','Se renueva %','Se renueva','Colchón al cierre']].concat(X.lic.filas)));
@@ -331,6 +332,7 @@ $('ex-pdf').onclick=()=>{{const X=window.DEUDA||{{}},inf=$('informe');document.b
   const tabla=(t,f)=>`<table><tr>${{t.map(x=>`<th>${{esc(x)}}</th>`).join('')}}</tr>${{f.map(r=>`<tr>${{r.map(x=>`<td>${{esc(x)}}</td>`).join('')}}</tr>`).join('')}}</table>`;
   const kp=[...document.querySelectorAll('.hero .kpi')].map(k=>`<div><small>${{esc(k.querySelector('small').innerText)}}</small><b>${{esc(k.querySelector('b').innerText)}}</b></div>`).join('');
   let h=`<h1>Monitor de deuda pública · informe del ${{hoy.split('-').reverse().join('/')}}</h1><p class="m">Administración Central. Datos oficiales (Secretaría de Finanzas, INDEC, BCRA) y supuestos del usuario. Por Zago Pereyra.</p><div class="k">${{kp}}</div>`;
+  if(X.informe)h+=`<h2>Última licitación elegida (${{X.informe.fecha.split('-').reverse().join('/')}})</h2><p>${{esc(X.informe.texto)}}</p>`;
   h+=`<h2>Indicadores de riesgo</h2>`+tabla(['Indicador','Riesgo','Hoy','Fin del año pasado'],filasDOM('.ind').slice(1).map(r=>r.slice(0,4)));
   if(X.proy){{const st=X.proy.st;h+=`<h2>Proyección a 10 años (${{esc(X.proy.vista)}})</h2><p>Supuestos: crecimiento ${{nf(st.g)}}%, superávit primario ${{nf(st.pb)}}% del PIB, tasa en dólares para deuda nueva ${{nf(st.iusd)}}%, suba del dólar real ${{nf(st.dq,0)}}% el primer año. ${{esc(X.proy.kpis.split(String.fromCharCode(10)).filter(Boolean).join(' · '))}}</p>`}}
   if(X.estres)h+=tabla(['Prueba de estrés','Deuda máx. 10 años','Deuda final','Necesidades de financiamiento máx.'],X.estres.filas.map(f=>[f.n,nf(f.max,0)+'%',nf(f.fin,0)+'%',nf(f.nbf,0)+'%']));
@@ -405,6 +407,12 @@ def escribir(sim: dict | None, so: dict | None) -> None:
         lq = ""
     except Exception as e:  # noqa: BLE001
         print("licitaciones:", e)
+    inf = ""
+    try:
+        import informe as INF
+        inf = INF.seccion(INF.exportar(sd, (LI.exportar(sd, esd, lqd, d) or {}).get("colchon")))
+    except Exception as e:  # noqa: BLE001
+        print("informe:", e)
     pr = ""
     try:
         import sostenibilidad as SOS
@@ -416,6 +424,10 @@ def escribir(sim: dict | None, so: dict | None) -> None:
     # resumen de 5 frases arriba de todo
     try:
         pagina = pagina.replace('<section class="card" id="dia">', resumen(d, sd) + '\n<section class="card" id="dia">', 1)
+        if inf:   # el informe de licitaciones va enseguida después de "Lo que viene"
+            k = pagina.find('<section class="card" id="dia">')
+            k = pagina.find("</section>", k) + len("</section>")
+            pagina = pagina[:k] + "\n" + inf + pagina[k:]
     except Exception as e:  # noqa: BLE001
         print("resumen:", e)
     # notas metodológicas plegadas: cada párrafo largo de fuentes/método pasa a "Cómo se calcula"
