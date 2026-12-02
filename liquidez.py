@@ -59,7 +59,8 @@ def exportar(dd: dict, sd: dict | None) -> dict | None:
                 venc[k] += x["usd_hoy"] * tc                                        # millones de pesos
     return {"hoy": hoy.isoformat(), "tc": tc, "depositos": dep, "usd_privados": round(priv), "usd_organismos": round(org),
             "meses": pu.get("meses", []), "reservas_brutas": (dd.get("reservas") or {}).get("valor"), "reservas_netas": RESERVAS_NETAS,
-            "organismos": ORGANISMOS, "venc_pesos": {k: round(v) for k, v in venc.items()}}
+            "organismos": ORGANISMOS, "venc_pesos": {k: round(v) for k, v in venc.items()},
+            "tasa_usd": (dd.get("mercado") or {}).get("usd")}
 
 
 ESTILOS = """
@@ -69,6 +70,8 @@ ESTILOS = """
 #lq .res td{font-weight:700;border-top:2px solid var(--line)}
 #lq .neg{color:var(--pierde)}#lq .pos{color:var(--gana)}
 #lq .ds-ref{font-size:12.5px;color:var(--mut);margin:6px 0 10px}
+#lq .org{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0}
+#lq .org label{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--mut)}
 #lq small.f{display:block;font-size:11px;color:var(--mut);font-weight:400;line-height:1.35;max-width:420px}
 """
 
@@ -76,33 +79,40 @@ SCRIPT = r"""<script>(()=>{
 const L=JSON.parse(document.getElementById('lq-datos').textContent),$=id=>document.getElementById(id);
 const nf=(v,d=0)=>(+v).toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
 const tc=L.tc, depUSD=L.depositos.usd.valor/tc;
-const st={bcra:0,emision:0,compra:0,renuevaOrg:0,netas:L.reservas_netas.valor,org:L.organismos.map(o=>({...o}))};
+const st={bcra:0,emision:0,tasaEm:L.tasa_usd?+L.tasa_usd.toFixed(1):12,compra:0,otrosUSD:0,otrosPes:0,privPes:100,netas:L.reservas_netas.valor,org:L.organismos.map(o=>({...o}))};
 function todo(){
   const desemb=st.org.reduce((s,o)=>s+o.monto*o.nacion/100,0);
-  const usos=L.usd_privados+L.usd_organismos+st.bcra, fuentes=depUSD+desemb+st.emision+st.compra, brecha=usos-fuentes;
+  const cupon=st.emision*st.tasaEm/100/2;   // bono nuevo con cupón semestral: un cupón cae dentro de los 12 meses
+  const usos=L.usd_privados+L.usd_organismos+st.bcra+cupon, fuentes=depUSD+st.otrosUSD+desemb+st.emision+st.compra, brecha=usos-fuentes;
   $('lq-dol').innerHTML=`<tr><th>Salen (12 meses)</th><th class="n">Mill. US$</th></tr>
    <tr><td>Bonos en dólares con privados (capital e intereses)</td><td class="n">${nf(L.usd_privados)}</td></tr>
    <tr><td>Organismos (FMI, BID, Banco Mundial…)</td><td class="n">${nf(L.usd_organismos)}</td></tr>
    <tr><td>Pagos del BCRA en dólares (BOPREAL, repos) <input type="number" id="lq-bcra" value="${st.bcra}" step="500"></td><td class="n">${nf(st.bcra)}</td></tr>
+   ${cupon>0?`<tr><td>Primer cupón del bono nuevo en dólares<small class="f">${nf(st.emision)} al ${nf(st.tasaEm,1)}% anual, cupón semestral: cuesta US$ ${nf(st.emision*st.tasaEm/100)} M por año</small></td><td class="n">${nf(cupon)}</td></tr>`:''}
    <tr class="res"><td>Total que sale</td><td class="n">${nf(usos)}</td></tr>
    <tr><th>Entran (12 meses)</th><th></th></tr>
-   <tr><td>Depósitos del Tesoro en dólares en el BCRA hoy<small class="f">${L.depositos.usd.fecha.split('-').reverse().join('/')}; hace dos meses: US$ ${nf(L.depositos.usd.hace_2m/tc)} M</small></td><td class="n">${nf(depUSD)}</td></tr>`+
-   st.org.map((o,i)=>`<tr><td>${o.nombre}: desembolsos <input type="number" data-o="${i}" data-k="monto" value="${o.monto}" step="250"> · para la Nación <input type="number" data-o="${i}" data-k="nacion" value="${o.nacion}" step="5" style="width:64px">%<small class="f">${o.fuente}</small></td><td class="n">${nf(o.monto*o.nacion/100)}</td></tr>`).join('')+
-   `<tr><td>Emisión de bonos en dólares <input type="number" id="lq-emision" value="${st.emision}" step="500"></td><td class="n">${nf(st.emision)}</td></tr>
+   <tr><td>Depósitos del Tesoro en dólares en el BCRA hoy<small class="f">${L.depositos.usd.fecha.split('-').reverse().join('/')}; hace dos meses: US$ ${nf(L.depositos.usd.hace_2m/tc)} M</small></td><td class="n">${nf(depUSD)}</td></tr>
+   <tr><td>Otros dólares del Tesoro (Banco Nación, compras ya hechas) <input type="number" id="lq-otrosUSD" value="${st.otrosUSD}" step="500"><small class="f">La serie del BCRA solo ve la cuenta del Tesoro en el BCRA. Finanzas (Laborda) habló de un colchón de US$ 4.500 M para 2027 (El Cronista, noviembre 2026): si lo considerás disponible, cargalo acá.</small></td><td class="n">${nf(st.otrosUSD)}</td></tr>
+   <tr><th>Organismos</th><th></th></tr>`+
+   st.org.map((o,i)=>`<tr><td><b>${o.nombre}</b><div class="org"><label>Desembolsos (mill. US$)<input type="number" data-o="${i}" data-k="monto" value="${o.monto}" step="250"></label><label>Parte para la Nación (%)<input type="number" data-o="${i}" data-k="nacion" value="${o.nacion}" min="0" max="100" step="5"></label></div><small class="f">${o.fuente}</small></td><td class="n">${nf(o.monto*o.nacion/100)}</td></tr>`).join('')+
+   `<tr><th>Mercado y BCRA</th><th></th></tr>
+   <tr><td>Emisión de bonos en dólares<div class="org"><label>Monto (mill. US$)<input type="number" id="lq-emision" value="${st.emision}" step="500"></label><label>Tasa anual (%)<input type="number" id="lq-tasaEm" value="${st.tasaEm}" step=".5"></label></div><small class="f">La tasa no cambia los dólares que entran, pero el cupón sale (el primero, dentro de los 12 meses) y define el costo: por defecto, lo que hoy le costaría al país emitir (riesgo país + Treasury a 10 años).</small></td><td class="n">${nf(st.emision)}</td></tr>
    <tr><td>Dólares que el Tesoro le compra al BCRA <input type="number" id="lq-compra" value="${st.compra}" step="500"><small class="f">Caputo mencionó usar US$ 5.000 M del swap con China para los vencimientos (fines de noviembre 2026); comprarle dólares al BCRA baja las reservas.</small></td><td class="n">${nf(st.compra)}</td></tr>
    <tr class="res"><td>Total que entra</td><td class="n">${nf(fuentes)}</td></tr>
    <tr class="res"><td>${brecha>0?'Falta':'Sobra'}</td><td class="n ${brecha>0?'neg':'pos'}">${nf(Math.abs(brecha))}</td></tr>`;
   $('lq-kpis').innerHTML=`<div class="kpi"><small>Dólares que faltan en 12 meses</small><b class="${brecha>0?'neg':'pos'}">${brecha>0?'US$ '+nf(brecha/1000,1)+' mil M':'no falta'}</b><span>salen ${nf(usos/1000,1)} y entran ${nf(fuentes/1000,1)} (mil M)</span></div>`+
    `<div class="kpi"><small>Contra las reservas netas</small><b class="${brecha>st.netas*.5?'neg':''}">${brecha>0?nf(brecha/st.netas*100)+'%':'–'}</b><span>netas estimadas US$ ${nf(st.netas)} M <input type="number" id="lq-netas" value="${st.netas}" step="500" style="width:90px"></span></div>`+
    `<div class="kpi"><small>Contra las reservas brutas</small><b>${brecha>0&&L.reservas_brutas?nf(brecha/L.reservas_brutas*100)+'%':'–'}</b><span>brutas US$ ${nf(L.reservas_brutas||0)} M (incluyen encajes, swap y otros que no son del Tesoro)</span></div>`;
-  const P=L.depositos.pesos.valor,V=L.venc_pesos;
+  const P=L.depositos.pesos.valor+st.otrosPes*1e6,V={};for(const k in L.venc_pesos)V[k]=L.venc_pesos[k]*st.privPes/100;
   $('lq-pes').innerHTML=`<tr><th></th><th class="n">Billones de $</th><th class="n">El colchón cubre</th></tr>
-   <tr><td>Depósitos del Tesoro en pesos en el BCRA (${L.depositos.pesos.fecha.split('-').reverse().join('/')})<small class="f">hace dos meses: $ ${nf(L.depositos.pesos.hace_2m/1e6,2)} billones</small></td><td class="n"><b>${nf(P/1e6,2)}</b></td><td></td></tr>`+
+   <tr><td>Depósitos del Tesoro en pesos en el BCRA (${L.depositos.pesos.fecha.split('-').reverse().join('/')})<small class="f">hace dos meses: $ ${nf(L.depositos.pesos.hace_2m/1e6,2)} billones. Estimaciones privadas de fines de noviembre: entre $ 3,8 y $ 5 billones.</small></td><td class="n"><b>${nf(L.depositos.pesos.valor/1e6,2)}</b></td><td></td></tr>
+   <tr><td>Otros pesos del Tesoro (Banco Nación) <input type="number" id="lq-otrosPes" value="${st.otrosPes}" step=".5" style="width:80px"> billones<small class="f">no están en la serie del BCRA</small></td><td class="n">${nf(st.otrosPes,2)}</td><td></td></tr>
+   <tr><td>Parte de lo que vence que está en manos privadas <input type="number" id="lq-privPes" value="${st.privPes}" min="0" max="100" step="5" style="width:64px">%<small class="f">el BCRA, el FGS y el Banco Nación también tienen LECAP, BONCAP y CER; lo que tienen ellos se suele canjear o renovar (ej.: canje del 26/11 de TZXD6, S30N6 y TTD26 del BCRA por bonos de 2027). Con datos públicos no se puede separar: elegilo.</small></td><td></td><td></td></tr>`+
    [['30','Vence en pesos en 30 días'],['90','Vence en pesos en 90 días'],['365','Vence en pesos en 12 meses']].map(([k,n])=>`<tr><td>${n}</td><td class="n">${nf(V[k]/1e6,2)}</td><td class="n">${V[k]>0?nf(Math.min(100,P/V[k]*100))+'%':'–'}</td></tr>`).join('');
   $('lq-pes-txt').innerHTML=`Con el colchón de hoy, el Tesoro puede pagar sin licitar el <b>${V['90']>0?nf(Math.min(100,P/V['90']*100)):'–'}%</b> de lo que vence en pesos en 90 días; el resto depende de renovar en las licitaciones (rollover). Un colchón chico es más riesgo de refinanciamiento.`}
 const raiz=$('lq');
 raiz.addEventListener('change',e=>{const t=e.target,v=+t.value||0;
-  if(t.dataset.o!=null)st.org[+t.dataset.o][t.dataset.k]=v;else if(t.id==='lq-bcra')st.bcra=v;else if(t.id==='lq-emision')st.emision=v;else if(t.id==='lq-compra')st.compra=v;else if(t.id==='lq-netas')st.netas=v;else return;todo()});
+  if(t.dataset.o!=null)st.org[+t.dataset.o][t.dataset.k]=v;else if(t.id==='lq-bcra')st.bcra=v;else if(t.id==='lq-emision')st.emision=v;else if(t.id==='lq-compra')st.compra=v;else if(t.id==='lq-netas')st.netas=v;else if(t.id==='lq-tasaEm')st.tasaEm=v;else if(t.id==='lq-otrosUSD')st.otrosUSD=v;else if(t.id==='lq-otrosPes')st.otrosPes=v;else if(t.id==='lq-privPes')st.privPes=v;else return;todo()});
 todo();
 })()</script>"""
 
