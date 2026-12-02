@@ -338,6 +338,7 @@ function proyectar(s,pbO,sh){
     // el riesgo país sube beta pb por cada punto de deuda (con privados y organismos) por encima de la de hoy (+4 pp si hubo parada súbita)
     const extra=s.beta*(mercado()-m0)/100+(e?e.sp:0)+(s.ps>0?4:0);
     const fxF=(i)=>(1+i/100)*(1+dq)/((1+PI/100)*(1+g)), rF=r=>(1+r/100)/(1+g);
+    const d0t=tot();
     if(t===1&&s.sorp>0){P.pe/=1+s.sorp/100;Ag.pe/=1+s.sorp/100}
     if(e&&e.cont)P.pe+=e.cont;   // pasivos contingentes (ej.: rescate bancario): deuda nueva en pesos con privados
     const sumA=tot();
@@ -348,12 +349,18 @@ function proyectar(s,pbO,sh){
     Mu*=fxF(s.imulti);                                           // organismos: siguen cobrando su tasa
     Ag.fx*=fxF(HOY.usd); Ag.cer*=rF(HOY.cer); Ag.pe*=rF(HOY.pesos); // deuda entre organismos del Estado: a la tasa de hoy
     PB*=rF(s.rp+erp);                                              // pasivos del BCRA: a la tasa real en pesos de mercado
-    if(parada){const mov=P.fx*Math.min(1,(vFx[t-1]||0)/stockFx);P.fx-=mov;Ag.fx+=mov}  // lo que vence en dólares con privados se paga con dólares del BCRA (letras intransferibles)
+    const dPre=tot();
+    if(parada){const mov=P.fx*Math.min(1,(vFx[t-1]||0)/stockFx);P.fx-=mov;Ag.fx+=mov}
+    const otrosPar=tot()-dPre;  // lo que vence en dólares con privados se paga con dólares del BCRA (letras intransferibles)
     // tasa real efectiva del año (incluye el efecto del dólar sobre la deuda en moneda extranjera): (1+r)/(1+g) = deuda después / antes
     const sumD=tot();
     const rEf=sumA>0?(sumD/sumA*(1+g)-1)*100:0;
     const pr=P.fx+P.cer+P.pe; if(pr>0){const k=Math.max(0,(pr-pb)/pr);P.fx*=k;P.cer*=k;P.pe*=k}   // el superávit cancela deuda con privados
-    out.push([anio0+t,tot(),P.fx+P.cer+P.pe,Mu,est(),rEf,g*100])}
+    // descomposición (como la presenta el FMI): cambio = tasa + crecimiento + dólar + superávit + otros
+    const fxD=P.fx+Mu+(vista==='bruta'?Ag.fx:vista==='consolidada'?Ag.fx*(1-sB):0);   // aprox.: deuda en moneda extranjera al cierre
+    const crec=-(sumD-otrosPar)*g, dolar=fxD*dq/(1+dq), sup=tot()-sumD, otros=(sumA-d0t)+otrosPar;
+    const tasa=(sumD-otrosPar-sumA)-crec-dolar;
+    out.push([anio0+t,tot(),P.fx+P.cer+P.pe,Mu,est(),rEf,g*100,{tasa,crec,dolar,sup,otros,cambio:tot()-d0t}])}
   return out}
 function estabiliza(s){const d0=proyectar(s)[0][1];let lo=-10,hi=15;for(let n=0;n<50;n++){const m=(lo+hi)/2;if(proyectar(s,m)[N][1]>d0)lo=m;else hi=m}return (lo+hi)/2}
 const COL={p:'#c8321e',m:'#b45309',a:'#8a8a94'};
@@ -453,16 +460,33 @@ function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.va
     r.map(p=>`<tr><td>${p[0]}</td><td class="n"><b>${nf(p[1],1)}%</b></td><td class="n">${nf(p[2],1)}%</td><td class="n">${nf(p[3],1)}%</td>${vista!=='neta'?`<td class="n">${nf(p[4],1)}%</td>`:''}</tr>`).join('');
   graf(r,ab);rmenosg(r);
   window.DEUDA=window.DEUDA||{};DEUDA.proy={vista,abanico,st:{...st},filas:r.map(p=>p.slice(0,5)),kpis:$('ds-kpis').innerText,bandas:ab?ab.bandas:null}}
-function rmenosg(r){const g=$('ds-rg'),W=Math.max(g.clientWidth,300),H=150,ml=40,mr=8,mt=14,mb=22,f=r.slice(1);
-  const v=f.map(p=>p[5]-p[6]),lo=Math.min(-4,...v),hi=Math.max(4,...v),bw=(W-ml-mr)/f.length*.6,X=i=>ml+(i+.5)*(W-ml-mr)/f.length,Y=x=>mt+(hi-x)/(hi-lo)*(H-mt-mb);
-  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tasa real menos crecimiento, por año">`;
-  [lo,0,hi].forEach(x=>s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(x)}" y2="${Y(x)}" stroke="currentColor" opacity="${x===0?.4:.08}"/><text x="${ml-6}" y="${Y(x)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${nf(x,0)}</text>`);
-  f.forEach((p,i)=>{const x=v[i];s+=`<rect x="${X(i)-bw/2}" y="${Y(Math.max(0,x))}" width="${bw}" height="${Math.abs(Y(x)-Y(0))}" fill="${x>0?'var(--pierde)':'var(--gana)'}" opacity=".8"/><text x="${X(i)}" y="${H-6}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${p[0]}</text>`});
+function rmenosg(r){const g=$('ds-rg'),W=Math.max(g.clientWidth,300),H=W<600?230:270,ml=40,mr=8,mt=14,mb=24,f=r.slice(1);
+  const C=[['tasa','Intereses (tasa real)','#c8321e'],['dolar','Suba del dólar real','#7b3fa0'],['crec','Crecimiento del PIB','#2f8a4e'],['sup','Superávit primario','#1f5fa8'],['otros','Otros (contingentes, inflación sorpresa, parada súbita)','#8a8a94']];
+  let lo=0,hi=0;f.forEach(p=>{let a=0,b=0;C.forEach(([k])=>{const v=p[7][k];if(v>0)a+=v;else b+=v});hi=Math.max(hi,a);lo=Math.min(lo,b)});
+  hi=Math.max(2,Math.ceil(hi));lo=Math.min(-2,Math.floor(lo));
+  const bw=(W-ml-mr)/f.length*.62,X=i=>ml+(i+.5)*(W-ml-mr)/f.length,Y=x=>mt+(hi-x)/(hi-lo)*(H-mt-mb);
+  const at=h=>String(h).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Por qué cambia la deuda cada año">`;
+  const paso=hi-lo>20?5:hi-lo>8?2:1;
+  for(let x=Math.ceil(lo/paso)*paso;x<=hi;x+=paso)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(x)}" y2="${Y(x)}" stroke="currentColor" opacity="${x===0?.45:.08}"/><text x="${ml-6}" y="${Y(x)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${x>0?'+':''}${x}</text>`;
+  f.forEach((p,i)=>{const d=p[7];let a=0,b=0;
+    const th=`<b>${p[0]}</b>: la deuda ${d.cambio>=0?'sube':'baja'} <b>${nf(Math.abs(d.cambio),1)} puntos del PIB</b> (queda en ${nf(p[1],1)}%)<table>`+C.map(([k,n])=>`<tr><td>${n}</td><td>${d[k]>0?'+':''}${nf(d[k],1)}</td></tr>`).join('')+`</table><span style="opacity:.7">Tasa real efectiva ${nf(p[5],1)}% · crecimiento ${nf(p[6],1)}%</span>`;
+    s+=`<g data-tip="${at(th)}"><rect x="${X(i)-bw/2-3}" y="${mt}" width="${bw+6}" height="${H-mt-mb}" fill="transparent"/>`;
+    C.forEach(([k,,c])=>{const v=d[k];if(Math.abs(v)<.01)return;const y0=v>0?a:b,y1=y0+v;s+=`<rect x="${X(i)-bw/2}" y="${Y(Math.max(y0,y1))}" width="${bw}" height="${Math.abs(Y(y1)-Y(y0))}" fill="${c}" opacity=".82"/>`;if(v>0)a=y1;else b=y1});
+    s+=`<circle cx="${X(i)}" cy="${Y(d.cambio)}" r="4.5" fill="var(--card)" stroke="currentColor" stroke-width="2"/></g><text x="${X(i)}" y="${H-7}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${p[0]}</text>`});
   g.innerHTML=s+'</svg>';
-  const pos=f.findIndex((p,i)=>v[i]>0&&v.slice(i).filter(x=>x>0).length>=Math.min(3,v.length-i));
-  $('ds-rg-txt').innerHTML=`Tasa real promedio que paga la deuda (incluye lo que pesa el dólar) menos el crecimiento. <b style="color:var(--gana)">Verde</b>: la deuda se achica sola como % del PIB, aunque no haya superávit. <b style="color:var(--pierde)">Rojo</b>: crece sola y hace falta superávit para frenarla. `+
-    (v[0]<0?(pos>=0?`Hoy es <b>${nf(v[0],1)} puntos</b> gracias a la deuda barata del canje de 2020; a medida que vence y se renueva a tasa de mercado, se da vuelta: <b>desde ${f[pos][0]} es positiva</b>.`:`Hoy es <b>${nf(v[0],1)} puntos</b> y con estos supuestos sigue negativa los 10 años.`)
-     :`Con estos supuestos ya es positiva desde el primer año (${nf(v[0],1)} puntos).`)}
+  $('ds-rg-ley').innerHTML=C.map(([,n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('')+'<span><i style="background:transparent;border:2px solid currentColor;border-radius:50%"></i>Cambio neto</span>';
+  // lectura automática: qué pesa más en los 10 años
+  const sum=k=>f.reduce((x,p)=>x+p[7][k],0),tot=f.reduce((x,p)=>x+p[7].cambio,0),rg=f.map(p=>p[5]-p[6]),
+    pos=rg.findIndex((v,i)=>v>0&&rg.slice(i).filter(x=>x>0).length>=Math.min(3,rg.length-i));
+  const mayor=C.slice().sort((x,y)=>Math.abs(sum(y[0]))-Math.abs(sum(x[0])))[0];
+  $('ds-rg-txt').innerHTML=`Cada barra separa por qué la deuda (en % del PIB) cambia ese año: lo que la empuja hacia arriba va sobre el cero y lo que la baja, debajo; el círculo es el cambio neto. Pasá el mouse por un año para ver los números. `+
+    `En los ${N} años la deuda ${tot>=0?'sube':'baja'} <b>${nf(Math.abs(tot),0)} puntos</b>: intereses ${nf(sum('tasa'),0)}, crecimiento ${nf(sum('crec'),0)}, dólar ${nf(sum('dolar'),0)}, superávit ${nf(sum('sup'),0)}${Math.abs(sum('otros'))>.5?`, otros ${nf(sum('otros'),0)}`:''}. Lo que más pesa: <b>${mayor[1].toLowerCase()}</b>. `+
+    (rg[0]<0?(pos>=0?`Hoy los intereses reales son bajos (deuda barata del canje de 2020) y el crecimiento les gana; a medida que esa deuda se renueva a tasa de mercado, <b>desde ${f[pos][0]} los intereses le ganan al crecimiento</b> y hace falta superávit para que no suba.`:`Con estos supuestos el crecimiento les gana a los intereses los ${N} años.`)
+     :`Con estos supuestos los intereses ya le ganan al crecimiento desde el primer año: sin superávit, la deuda sube.`);
+  // tabla año por año con la descomposición
+  $('ds-tabla-d').innerHTML='<tr><th>Año</th><th class="n">Deuda</th><th class="n">Cambio</th>'+C.map(([,n])=>`<th class="n">${n.split(' (')[0]}</th>`).join('')+'<th class="n">Tasa real efectiva</th><th class="n">Crecimiento</th></tr>'+
+    f.map(p=>`<tr><td>${p[0]}</td><td class="n"><b>${nf(p[1],1)}%</b></td><td class="n">${p[7].cambio>0?'+':''}${nf(p[7].cambio,1)}</td>${C.map(([k])=>`<td class="n">${nf(p[7][k],1)}</td>`).join('')}<td class="n">${nf(p[5],1)}%</td><td class="n">${nf(p[6],1)}%</td></tr>`).join('')}
 const raiz=$('ds');
 const abTxt=()=>{$('ab-turb-o').textContent=AB.turb===1?'como la historia':'× '+nf(AB.turb,2);$('ab-junt-o').textContent=nf(AB.junt,2)};abTxt();
 $('ab-turb').addEventListener('input',e=>{AB.turb=+e.target.value;abTxt();todo()});
@@ -494,10 +518,11 @@ function nbf(r,sh){ // necesidades brutas de financiamiento por año (1 a 3), % 
 function estres(){const filas=PRUEBAS.map(([id,n,f])=>{const sh=Array.from({length:N},(_,t)=>f(t));const usa=sh.some(Boolean)?sh.map(x=>x||{g:0,dq:0,sp:0,rp:0,pb:0}):null;
     const r=proyectar(st,null,usa);return {id,n,max:Math.max(...r.map(p=>p[1])),fin:r[N][1],nbf:nbf(r,usa)}});
   const UD=70,UN=15,celda=(v,u)=>`<td class="n" style="background:${v>u?'rgba(200,50,30,.18)':'rgba(47,138,78,.14)'}">${nf(v,0)}%</td>`;
-  $('ds-estres').innerHTML='<tr><th>Prueba</th>'+filas.map(f=>`<th class="n">${f.n}</th>`).join('')+'</tr>'+
-    `<tr><td>Deuda máxima en 10 años (umbral ${UD}%)</td>${filas.map(f=>celda(f.max,UD)).join('')}</tr>`+
+  const EXP={base:'Tus supuestos, sin ningún golpe.',g:'El PIB crece 5 puntos menos de lo que supusiste durante 2 años (un mal año típico de Argentina).',i:'La deuda nueva paga 2 puntos más de tasa todos los años.',pb:'El superávit primario es 1 punto del PIB más bajo durante 2 años.',fx:'El dólar real sube 30% de golpe el primer año (como una devaluación).',cont:'Aparece deuda nueva por 10% del PIB (por ejemplo, un rescate a bancos o provincias) y el PIB crece 5 puntos menos 2 años.',comb:'Todos los golpes juntos, menos el rescate.'};
+  $('ds-estres').innerHTML='<tr><th>Prueba</th>'+filas.map(f=>`<th class="n" data-tip="${EXP[f.id]}">${f.n} ⓘ</th>`).join('')+'</tr>'+
+    `<tr><td>Hasta dónde llega la deuda, % del PIB (límite ${UD}%)</td>${filas.map(f=>celda(f.max,UD)).join('')}</tr>`+
     `<tr><td>Deuda en ${anio0+N}</td>${filas.map(f=>`<td class="n">${nf(f.fin,0)}%</td>`).join('')}</tr>`+
-    `<tr><td>Necesidades de financiamiento, máx. 3 años (umbral ${UN}%)</td>${filas.map(f=>celda(f.nbf,UN)).join('')}</tr>`;
+    `<tr><td>Cuánto hay que pedir por año, peor de los próximos 3, % del PIB (límite ${UN}%)</td>${filas.map(f=>celda(f.nbf,UN)).join('')}</tr>`;
   const K2=M.mercado||{},hist=M.historia||[],sh=(id)=>null;
   const ext=(M.perfil||{}).externa, fx=(dP*fp.fx+dA*fa.fx+dM)/(dP+dA+dM)*100;
   const perfil=[['Riesgo país (pb)',K2.embi,200,600,0],['Deuda en moneda extranjera (% de la deuda)',fx,20,60,0],['Deuda en manos de no residentes (% de la deuda)',ext,15,45,0]];
@@ -557,14 +582,16 @@ En cada una, los años traen sorpresas (crecimiento, dólar, riesgo país, tasa 
 <div class="ley" id="ds-ley"></div>
 <div id="ds-graf"></div>
 <p class="ds-ref" id="ds-ref"></p>
-<h3>Pruebas de estrés estandarizadas (al estilo del FMI)</h3>
-<p class="ds-ref">Cada columna aplica un golpe estándar sobre tus supuestos. Rojo: pasa el umbral del FMI para emergentes. Cambiá los supuestos de arriba y la tabla se recalcula.</p>
+<h3>¿Y si algo sale mal? Pruebas de estrés</h3>
+<p class="ds-ref">Son los <b>mismos golpes que usa el FMI para todos los países</b>, así los resultados se pueden comparar. Cada columna toma tus supuestos y les agrega una sola cosa mala (la última, todas juntas): un mal año de crecimiento, tasas más altas, menos superávit, un salto del dólar o un rescate (por ejemplo, a los bancos). Te dice <b>hasta dónde llegaría la deuda</b> y <b>cuánto habría que salir a pedir por año</b>. Rojo: pasa el límite que el FMI considera riesgoso para emergentes. Pasá el mouse por cada prueba para ver el golpe exacto.</p>
 <div class="tabla"><table id="ds-estres"></table></div>
 <div class="tabla" style="margin-top:10px"><table id="ds-perfil"></table></div>
-<h3>¿La deuda se achica sola? Tasa real menos crecimiento, año por año</h3>
+<h3>¿Por qué sube o baja la deuda cada año?</h3>
 <p class="ds-ref" id="ds-rg-txt"></p>
+<div class="ley" id="ds-rg-ley"></div>
 <div id="ds-rg"></div>
-<details class="detalle"><summary>Año por año, por acreedor</summary><div class="tabla"><table id="ds-tabla"></table></div></details>
+<details class="detalle"><summary>Año por año: por qué cambia</summary><div class="tabla"><table id="ds-tabla-d"></table></div></details>
+<details class="detalle"><summary>Año por año: con quién es la deuda</summary><div class="tabla"><table id="ds-tabla"></table></div></details>
 <h3>Cuánto vence cada año, y en qué moneda</h3>
 <p class="ds-ref" id="ds-venc-txt"></p>
 <div class="ley"><span><i style="background:#6ea6e6"></i>En pesos (incluye CER y dólar linked)</span><span><i style="background:#1f5fa8"></i>En moneda extranjera (bonos y otros)</span><span><i style="background:#b45309"></i>En moneda extranjera con organismos (FMI, BID, Banco Mundial…)</span><span>· capital, miles de millones de US$ al tipo de cambio del {datos["periodo"]}</span></div>
@@ -586,7 +613,7 @@ y se le suman los pasivos del BCRA que pagan interés al sector privado (pases p
 Zona de riesgo: umbral para la deuda con privados y organismos, a elección (por defecto 55%); Reinhart y Rogoff muestran que los países con historia de default entran en problemas con niveles de deuda mucho más bajos que los desarrollados.
 Parada súbita (Calvo): durante los años elegidos, el capital en moneda extranjera que vence con privados se paga con dólares que el Tesoro le compra al BCRA con letras intransferibles; el PIB cae 5% el primer año y 1% el segundo, y el riesgo país queda 4 puntos más alto en adelante. Se compara con las reservas brutas del BCRA (no con las netas, que son bastante menores).
 Sorpresa de inflación (Cochrane): el primer año la deuda en pesos sin ajuste pierde valor real en la proporción de la sorpresa; la CER y la de moneda extranjera no; después la tasa real en pesos de la deuda nueva sube (una décima de la sorpresa, hasta 5 pp).
-Tasa real menos crecimiento (Blanchard): para cada año, la tasa real efectiva que pagó la deuda (incluido el efecto del dólar sobre la deuda en moneda extranjera) menos el crecimiento real; si es negativa, la deuda se achica sola como % del PIB.
+Por qué cambia la deuda (descomposición como la del marco del FMI): intereses = lo que suma la tasa real que paga la deuda; dólar = lo que suma la suba del dólar real sobre la deuda en moneda extranjera (aproximado con el stock al cierre); crecimiento = lo que achica la deuda como % del PIB que el PIB crezca; superávit = deuda que se cancela; otros = pasivos contingentes, licuación por sorpresa de inflación y el traspaso de la parada súbita. Si los intereses reales le ganan al crecimiento (r − g positivo, Blanchard), hace falta superávit para que la deuda no suba.
 Simplificaciones: en el camino único, crecimiento constante y suba del dólar real solo el primer año;
 no hay deuda que aparezca por fuera del déficit (reconocimientos, valuación, letras al BCRA), que en Argentina fue importante. El 154% de 2023 es por medir la deuda en dólares al tipo de cambio de fin de año, justo después de la devaluación.</p>
 </div>
