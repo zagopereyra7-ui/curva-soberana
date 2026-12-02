@@ -102,7 +102,7 @@ def _serie(h, patron):
     return hoy, (anual[-1][1] if anual else None)
 
 
-def html(d: dict, estrategia: str = "", sd: dict | None = None) -> str:
+def html(d: dict, estrategia: str = "", sd: dict | None = None, liquidez: str = "") -> str:
     a = d["acreedores"]
     pib_usd = a["total"][0] / a["total"][1] * 100
     h = d["historia"]
@@ -203,15 +203,16 @@ No incluye canjes ni rescates posteriores a la última licitación, ni préstamo
 Rollover: no se calcula, porque los comunicados no informan todo lo que vencía en cada licitación (canjes, rescates, instrumentos de otras licitaciones) y la estimación no cerraba contra el dato publicado por el mercado.</p></section>"""
     from pagina import ESTILO_UX, SCRIPT_UX   # mismos colores y tema claro/oscuro que la página de bonos
     from estrategia import ESTILOS as ES_EST
+    from liquidez import ESTILOS as LQ_EST
     from sostenibilidad import ESTILOS as _so  # noqa: F401
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Monitor de deuda pública</title>
 <meta name="description" content="La deuda pública argentina con datos oficiales, instrumento por instrumento: composición, indicadores de riesgo, vencimientos y proyección. Se actualiza solo.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>{ESTILO_UX}{ESTILOS}{ES_EST}</style></head><body>
+<style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#dia">90 días</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="index.html#publicas">Proyección</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="index.html#publicas">Proyección</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>
@@ -227,6 +228,7 @@ Rollover: no se calcula, porque los comunicados no informan todo lo que vencía 
 "Organismos internacionales" son el FMI, el BID, el Banco Mundial y otros; "organismos del Estado" son el BCRA, el FGS de la ANSES, el Banco Nación y otros entes públicos.</p></div>
 
 {dia}
+{liquidez}
 <section class="card" id="hoy"><div class="eti">La deuda hoy</div><h2>Con quién y en qué moneda</h2>
 <p class="lead">Quién tiene la deuda y en qué moneda está. Todo expresado en dólares, también la deuda en pesos.</p>
 <h3>Por acreedor</h3>{barra(colA, sum(x for _, x, _ in colA))}
@@ -286,5 +288,11 @@ def escribir(sim: dict | None, so: dict | None) -> None:
         sd = SD.armar(d, sim)
     except Exception as e:  # noqa: BLE001
         print("stock diario:", e)
-    (BASE / "docs" / "deuda.html").write_text(html(d, est, sd), encoding="utf-8")
+    lq = ""
+    try:
+        import liquidez as LQ
+        lq = LQ.seccion(LQ.exportar(d, sd))
+    except Exception as e:  # noqa: BLE001
+        print("liquidez:", e)
+    (BASE / "docs" / "deuda.html").write_text(html(d, est, sd, lq), encoding="utf-8")
     print("página: deuda.html")
