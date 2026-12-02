@@ -455,6 +455,11 @@ def armar(d: dict, ns, rem, preliminar: bool, ia, res, guardar: bool | None = No
     except Exception as e:  # noqa: BLE001
         print("tesoro:", e)
         tesoro = ""
+    try:   # página aparte: Monitor de deuda pública (docs/deuda.html)
+        import deuda_pagina
+        deuda_pagina.escribir(sim_datos, so_datos)
+    except Exception as e:  # noqa: BLE001
+        print("deuda.html:", e)
     tiles = []
     if rp:
         sr = rp["serie"]

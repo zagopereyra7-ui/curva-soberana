@@ -1,0 +1,229 @@
+"""Monitor de deuda pública: docs/deuda.html (página aparte de la de bonos, pedido 02/12/2026).
+
+Pensado para el área de deuda pública del Ministerio de Economía. Etapas 1 y 2: la deuda hoy, indicadores de riesgo
+(con la historia desde 2000), qué vence (mes a mes y año a año, por moneda) e instrumento por instrumento con descarga
+a Excel. Datos: deuda_datos.py (todo público, se actualiza solo). La proyección (etapas 3 y 4) va a vivir acá.
+Se llama desde pagina.py con los datos que ya calculó (simulador y sostenibilidad).
+"""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime
+from pathlib import Path
+
+BASE = Path(__file__).parent
+
+ESTILOS = """
+#dp .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:16px 0}
+#dp .kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card);box-shadow:var(--sombra)}
+#dp .kpi small{display:block;color:var(--mut);font-size:12px}
+#dp .kpi b{display:block;font-size:24px;margin:3px 0 1px;font-variant-numeric:tabular-nums}
+#dp .kpi span{font-size:12.5px;color:var(--mut)}
+.barra100{display:flex;height:30px;border-radius:8px;overflow:hidden;margin:6px 0 4px}
+.barra100 span{display:flex;align-items:center;justify-content:center;color:#fff;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden}
+.ley{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mut);margin:4px 0 10px}.ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.ind td,.ind th{padding:8px 10px}.ind td:first-child{min-width:240px}
+.sem{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+.sem.v{background:var(--gana)}.sem.r{background:var(--pierde)}.sem.a{background:#c98a00}
+.flecha{font-size:12px;color:var(--mut)}
+.filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.filtros select,.filtros input{font:inherit;font-size:13.5px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+.tabla-scroll{max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.tabla-scroll table{margin:0;width:100%}.tabla-scroll th{position:sticky;top:0;background:var(--card);z-index:1}
+.boton{display:inline-block;font-size:13.5px;font-weight:600;padding:7px 13px;border-radius:9px;border:1px solid var(--acento);color:var(--acento);text-decoration:none}
+.graf svg{display:block;width:100%}
+"""
+
+SCRIPT = r"""<script>(()=>{
+const D=JSON.parse(document.getElementById('dp-datos').textContent),$=id=>document.getElementById(id);
+const nf=(v,d=1)=>v==null?'–':(+v).toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const A=D.acreedores,pibUSD=A.total[0]/A.total[1]*100;   // millones de US$
+// ---------- historia de indicadores ----------
+const H=D.historia,per=H.periodos,sel=$('dp-hsel');
+const ETI=k=>k.replace('Como % del PIB | ','% del PIB · ').replace(/Como % Deuda Bruta.*?\| /,'% de la deuda · ').replace('Como % de Reservas | ','% de las reservas · ').replace('Como % de Exportaciones | ','% de las exportaciones · ').replace('Como % de los Recursos Tributarios | ','% de la recaudación · ').replace(' de la Administración Central','').replace(' (3)','').replace('Vida Promedio de la Deuda Bruta','Vida promedio (años)');
+sel.innerHTML=Object.keys(H.series).filter(k=>!/Excluida la elegible/.test(k.split(' | ')[1]||'')).map(k=>`<option value="${k}">${ETI(k)}</option>`).join('');
+sel.value=Object.keys(H.series).find(k=>/PIB \| Deuda Bruta de la Administración Central$/.test(k))||sel.options[0].value;
+function hgraf(){const k=sel.value,vs=H.series[k],anios=/años/.test(ETI(k)),f=v=>anios?v:v*100,pts=per.map((p,i)=>[p,vs[i]]).filter(p=>p[1]!=null);
+  const g=$('dp-hgraf'),W=Math.max(g.clientWidth,300),H2=260,ml=44,mr=10,mt=14,mb=28,ys=pts.map(p=>f(p[1])),y1=Math.max(...ys)*1.1,X=i=>ml+i/(pts.length-1)*(W-ml-mr),Y=v=>mt+(y1-v)/y1*(H2-mt-mb);
+  let s=`<svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="${ETI(k)}">`;
+  for(let i=0;i<=4;i++){const v=y1*i/4;s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".08"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${nf(v,anios?1:0)}${anios?'':'%'}</text>`}
+  pts.forEach((p,i)=>{if(i%3===0||i===pts.length-1)s+=`<text x="${X(i)}" y="${H2-8}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${p[0].replace('1er. Trim. ','I-').replace('2do. Trim. ','II-').replace('3er. Trim. ','III-')}</text>`});
+  s+=`<polyline fill="none" stroke="var(--acento)" stroke-width="2.4" points="${pts.map((p,i)=>X(i)+','+Y(f(p[1]))).join(' ')}"/>`;
+  pts.forEach((p,i)=>s+=`<circle cx="${X(i)}" cy="${Y(f(p[1]))}" r="2.6" fill="var(--acento)"><title>${p[0]}: ${nf(f(p[1]),1)}${anios?' años':'%'}</title></circle>`);
+  const u=pts[pts.length-1];s+=`<text x="${X(pts.length-1)-4}" y="${Y(f(u[1]))-8}" text-anchor="end" font-size="12" font-weight="700" fill="var(--acento)">${nf(f(u[1]),1)}${anios?'':'%'}</text>`;
+  g.innerHTML=s+'</svg>'}
+sel.addEventListener('change',hgraf);
+// ---------- vencimientos mes a mes ----------
+function venc(){const g=$('dp-venc'),W=Math.max(g.clientWidth,300),H2=230,ml=40,mr=8,mt=16,mb=26;
+  const T=D.pagos_usd,meses=T?T.meses:[],ins=D.instrumentos.filter(x=>!x.dentro_del_estado);
+  const pes=m=>ins.filter(x=>!/Dólares|Euros|Yenes/.test(x.moneda)&&(x.vencimiento||'').slice(0,7)===m).reduce((s,x)=>s+x.vn_actualizado,0);
+  const capas=[['En pesos (LECAP, BONCAP, CER, dólar linked; capital)','#6ea6e6',meses.map(pes)],['En dólares: bonos (capital e intereses)','#1f5fa8',meses.map(m=>T.pagos.gb[m]+T.pagos.nuevos[m])],['En dólares: organismos','#b45309',meses.map(m=>T.pagos.org[m])]];
+  const tot=meses.map((_,i)=>capas.reduce((s,c)=>s+c[2][i],0)),y1=Math.max(1000,Math.ceil(Math.max(...tot)/5000)*5000),bw=(W-ml-mr)/meses.length*.62,X=i=>ml+(i+.5)*(W-ml-mr)/meses.length,Y=v=>mt+(y1-v)/y1*(H2-mt-mb);
+  const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  let s=`<svg viewBox="0 0 ${W} ${H2}" role="img" aria-label="Vencimientos por mes y moneda">`;
+  for(let v=0;v<=y1;v+=y1/5)s+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".08"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${nf(v/1000,0)}</text>`;
+  meses.forEach((m,i)=>{let y0=0;capas.forEach(([,c,v])=>{const x=v[i];if(x>0)s+=`<rect x="${X(i)-bw/2}" y="${Y(y0+x)}" width="${bw}" height="${Y(y0)-Y(y0+x)}" fill="${c}" opacity=".85"/>`;y0+=x});
+    s+=`<text x="${X(i)}" y="${Y(y0)-4}" text-anchor="middle" font-size="10.5" font-weight="600" fill="currentColor">${nf(y0/1000,1)}</text><text x="${X(i)}" y="${H2-8}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".6">${MES[+m.slice(5)-1]} '${m.slice(2,4)}</text>`});
+  g.innerHTML=s+'</svg>';
+  $('dp-venc-ley').innerHTML=capas.map(([n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('')+'<span>· miles de millones de US$</span>';
+  const tp=capas[0][2].reduce((a,b)=>a+b,0),td=capas[1][2].reduce((a,b)=>a+b,0)+capas[2][2].reduce((a,b)=>a+b,0);
+  $('dp-venc-txt').innerHTML=`En los próximos 12 meses vencen <b>US$ ${nf(tp/1000,1)} mil millones en pesos</b> y hay que pagar <b>US$ ${nf(td/1000,1)} mil millones en dólares</b> (sin la deuda dentro del Estado).`}
+// ---------- tabla de instrumentos ----------
+const tb=$('dp-tabla'),fm=$('dp-fmon'),ft=$('dp-ftipo'),fq=$('dp-fq'),fe=$('dp-fest');
+const monedas=[...new Set(D.instrumentos.map(x=>x.moneda))],tipos=[...new Set(D.instrumentos.map(x=>x.tipo))].sort();
+fm.innerHTML='<option value="">Todas las monedas</option>'+monedas.map(m=>`<option>${m}</option>`).join('');
+ft.innerHTML='<option value="">Todos los tipos</option>'+tipos.map(m=>`<option>${m}</option>`).join('');
+function tabla(){const q=fq.value.toLowerCase();const xs=D.instrumentos.filter(x=>(!fm.value||x.moneda===fm.value)&&(!ft.value||x.tipo===ft.value)&&(!q||x.nombre.toLowerCase().includes(q))&&(fe.checked||!x.dentro_del_estado)).sort((a,b)=>(a.vencimiento||'9').localeCompare(b.vencimiento||'9'));
+  const tot=xs.reduce((s,x)=>s+x.vn_actualizado,0);
+  tb.innerHTML='<tr><th>Instrumento</th><th>Tipo</th><th>Moneda</th><th>Vence</th><th class="n">Mill. US$</th><th class="n">% del PIB</th></tr>'+xs.map(x=>`<tr><td>${x.nombre}${x.dentro_del_estado?' <small class="mut">(dentro del Estado)</small>':''}</td><td>${x.tipo}</td><td>${x.moneda}</td><td>${(x.vencimiento||'').split('-').reverse().join('/')}</td><td class="n">${nf(x.vn_actualizado,0)}</td><td class="n">${nf(x.vn_actualizado/pibUSD*100,2)}</td></tr>`).join('')+
+   `<tr><td><b>Total (${xs.length})</b></td><td></td><td></td><td></td><td class="n"><b>${nf(tot,0)}</b></td><td class="n"><b>${nf(tot/pibUSD*100,1)}</b></td></tr>`}
+[fm,ft,fq,fe].forEach(e=>e.addEventListener('input',tabla));
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{hgraf();venc()},150)});hgraf();venc();tabla();
+})()</script>"""
+
+
+def _n(v, d=1):
+    return "–" if v is None else f"{v:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _serie(h, patron):
+    import re
+    k = next((k for k in h["series"] if re.search(patron, k)), None)
+    if not k:
+        return None, None
+    vals = h["series"][k]
+    hoy = next((v for v in reversed(vals) if v is not None), None)
+    # "hace un año": el último dato anual anterior (columna del año pasado)
+    anual = [(p, v) for p, v in zip(h["periodos"], vals) if v is not None and p.isdigit()]
+    return hoy, (anual[-1][1] if anual else None)
+
+
+def html(d: dict) -> str:
+    a = d["acreedores"]
+    pib_usd = a["total"][0] / a["total"][1] * 100
+    h = d["historia"]
+    sup = (d.get("superavit") or {}).get("valor")
+    gfn = (d["a31_total_12m"] / pib_usd * 100 - (sup or 0)) if d.get("a31_total_12m") else None
+    bc = d.get("bcra") or {}
+    cons = a["total"][1] - min(.95 * a["agencias"][1], bc.get("tenencias_musd", 0) / pib_usd * 100) + bc.get("pasivos_musd", 0) / pib_usd * 100
+    neta = a["privados"][1] + a["elegible"][1] + a["multi"][1]
+    # indicadores: (nombre, qué riesgo mide, valor hoy, valor del último año completo, unidad, umbral, mayor = más riesgo)
+    ind = []
+    hoy, ant = _serie(h, r"PIB \| Deuda Bruta de la Administración Central$")
+    ind.append(("Deuda bruta / PIB", "Solvencia", hoy * 100, ant * 100 if ant else None, "%", 70, True))
+    if gfn is not None:
+        ind.append(("Necesidades brutas de financiamiento, 12 meses / PIB", "Liquidez (todo lo que vence más el déficit)", gfn, None, "%", 15, True))
+    for nombre, riesgo, patron, un, mult in (
+            ("Deuda en moneda extranjera / deuda total", "Cambiario", r"Deuda \| Deuda en Moneda Extranjera|Excluida.*\| Deuda en Moneda Extranjera", "%", 100),
+            ("Deuda ajustable por CER / deuda total", "Inflación", r"\| Deuda Ajustable por CER", "%", 100),
+            ("Deuda a tasa variable / deuda total", "Tasa de interés", r"\| Deuda con Tasa Variable", "%", 100),
+            ("Vencimientos de capital a 2 años / deuda total", "Refinanciamiento", r"\| Servicios de Capital", "%", 100),
+            ("Vida promedio de la deuda", "Refinanciamiento", r"\| Vida Promedio", " años", 1),
+            ("Intereses pagados / PIB", "Costo", r"PIB \| Intereses Totales Pagados", "%", 100),
+            ("Intereses pagados / recaudación", "Costo", r"Tributarios \| Intereses Totales Pagados", "%", 100),
+            ("Deuda en moneda extranjera / reservas", "Cambiario", r"Reservas \| Deuda en Moneda Extranjera", "%", 100)):
+        hoy, ant = _serie(h, patron)
+        if hoy is not None:
+            ind.append((nombre, riesgo, hoy * mult, ant * mult if ant is not None else None, un, None, nombre != "Vida promedio de la deuda"))
+    filas = []
+    for nombre, riesgo, hoy, ant, un, umbral, mayor_peor in ind:
+        sem = ""
+        if umbral:
+            sem = '<span class="sem r"></span>' if hoy > umbral else '<span class="sem a"></span>' if hoy > umbral * .85 else '<span class="sem v"></span>'
+        var = ""
+        if ant is not None:
+            dif = hoy - ant
+            peor = (dif > 0) == mayor_peor
+            var = f'<span class="flecha" style="color:var({"--pierde" if peor and abs(dif) > .05 else "--gana" if abs(dif) > .05 else "--mut"})">{"▲" if dif > 0 else "▼"} {_n(abs(dif))}{"" if un == " años" else " pp"}</span>'
+        filas.append(f'<tr><td>{sem}{nombre}</td><td class="mut">{riesgo}</td><td class="n"><b>{_n(hoy)}{un}</b></td><td class="n">{_n(ant) + un if ant is not None else "–"}</td><td>{var}</td>'
+                     f'<td class="mut">{"umbral FMI " + _n(umbral, 0) + "%" if umbral else ""}</td></tr>')
+    colA = [("Agencias del Estado (BCRA, FGS, BNA)", a["agencias"][1], "#8a8a94"), ("Privados", a["privados"][1] + a["elegible"][1], "#c8321e"),
+            ("Organismos (FMI, BID, BM…)", a["multi"][1], "#b45309")]
+    p = d.get("monedas") or {}
+    ins = d["instrumentos"]
+    mon = {}
+    for x in ins:
+        k = "Moneda extranjera" if x["moneda"] in ("Dólares", "Euros", "Yenes") else x["moneda"]
+        mon[k] = mon.get(k, 0) + x["vn_actualizado"]
+    prest = a["total"][0] - sum(mon.values())
+    colM = [("Moneda extranjera (bonos y letras)", mon.get("Moneda extranjera", 0), "#1f5fa8"), ("Préstamos (organismos y otros, en moneda extranjera)", prest, "#b45309"),
+            ("CER", mon.get("CER", 0), "#2f8a4e"), ("Pesos tasa fija", mon.get("Pesos (tasa fija)", 0), "#6ea6e6"),
+            ("Pesos tasa variable", mon.get("Pesos (tasa variable)", 0), "#7b3fa0"), ("Dólar linked", mon.get("Dólar linked", 0), "#c98a00")]
+    totM = sum(v for _, v, _ in colM)
+    barra = lambda cols, tot: ('<div class="barra100">' + "".join(f'<span style="width:{v / tot * 100:.2f}%;background:{c}" title="{n}: {_n(v / tot * 100)}%">{_n(v / tot * 100, 0) + "%" if v / tot > .07 else ""}</span>' for n, v, c in cols) +
+                               '</div><div class="ley">' + "".join(f'<span><i style="background:{c}"></i>{n}</span>' for n, _, c in cols) + "</div>")
+    v = d.get("vencimientos") or {}
+    anios = v.get("anios37", [])[:10]
+    pes, fx = v.get("pesos", []), v.get("fx", [])
+    vfilas = "".join(f'<tr><td>{"2.º sem. " + x if i == 0 else x}</td><td class="n">{_n(pes[i] if i < len(pes) else 0, 1)}</td><td class="n">{_n(fx[i] if i < len(fx) else 0, 1)}</td>'
+                     f'<td class="n"><b>{_n((pes[i] if i < len(pes) else 0) + (fx[i] if i < len(fx) else 0), 1)}</b></td></tr>' for i, x in enumerate(anios))
+    datos = {k: d[k] for k in ("instrumentos", "historia", "acreedores", "pagos_usd") if k in d}
+    from pagina import ESTILO_UX, SCRIPT_UX   # mismos colores y tema claro/oscuro que la página de bonos
+    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monitor de deuda pública</title>
+<meta name="description" content="La deuda pública argentina con datos oficiales, instrumento por instrumento: composición, indicadores de riesgo, vencimientos y proyección. Se actualiza solo.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>{ESTILO_UX}{ESTILOS}</style></head><body>
+<header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
+<nav class="nav"><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="index.html#publicas">Proyección</a><a href="index.html">Bonos</a></nav>
+<button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
+<main id="dp">
+<div class="hero"><h1>Monitor de deuda pública</h1>
+<p class="intro">La deuda de la Administración Central con datos oficiales, instrumento por instrumento. Se actualiza sola cuando la Secretaría de Finanzas publica.</p>
+<div class="meta"><span>Datos al {d.get("periodo", "")}</span><span>Secretaría de Finanzas · INDEC · BCRA · Ministerio de Economía</span><span>Por <a href="https://www.linkedin.com/in/zago-pereyra-50bb212b2">Zago Pereyra</a></span></div>
+<div class="kpis">
+<div class="kpi"><small>Deuda bruta</small><b>{_n(a["total"][1])}% del PIB</b><span>US$ {_n(a["total"][0] / 1000, 1)} mil millones</span></div>
+<div class="kpi"><small>Con privados y organismos</small><b>{_n(neta)}% del PIB</b><span>sin la deuda entre organismos del Estado</span></div>
+<div class="kpi"><small>Tesoro + BCRA</small><b>{_n(cons)}% del PIB</b><span>consolidado (tenencias del BCRA a {bc.get("fecha_tenencias", "–")})</span></div>
+<div class="kpi"><small>Necesidades de financiamiento, 12 meses</small><b>{_n(gfn)}% del PIB</b><span>todo lo que vence, más intereses, menos el superávit</span></div>
+</div></div>
+
+<section class="card" id="hoy"><div class="eti">La deuda hoy</div><h2>Con quién y en qué moneda</h2>
+<p class="lead">Quién tiene la deuda y en qué moneda está. Todo expresado en dólares, también la deuda en pesos.</p>
+<h3>Por acreedor</h3>{barra(colA, sum(x for _, x, _ in colA))}
+<h3>Por moneda</h3>{barra(colM, totM)}
+<p class="mut">Por acreedor: presentación trimestral de la Secretaría de Finanzas. Por moneda: suma de los instrumentos (valor actualizado) y los préstamos por diferencia con el total.</p></section>
+
+<section class="card" id="riesgo"><div class="eti">Riesgo</div><h2>Indicadores de riesgo de la deuda</h2>
+<p class="lead">Los indicadores que usa un área de deuda pública para medir cuánto riesgo tiene la cartera: de refinanciamiento, de tasa, cambiario y de inflación.</p>
+<div class="tabla"><table class="ind"><tr><th>Indicador</th><th>Mide el riesgo</th><th class="n">Hoy</th><th class="n">Fin del año pasado</th><th>Cambio</th><th></th></tr>{"".join(filas)}</table></div>
+<p class="mut">Semáforo: umbrales del marco del FMI para países emergentes con acceso al mercado (deuda 70% del PIB, necesidades brutas de financiamiento 15% del PIB por año); amarillo desde el 85% del umbral.
+"Necesidades de financiamiento": capital e intereses que vencen en los 12 meses del perfil oficial (cuadro A.3.1, incluye las LECAP que se renuevan y la deuda dentro del Estado) menos el superávit primario. Resto: cuadro A.4.7 de la Secretaría de Finanzas.
+Flechas: rojo si el cambio aumenta el riesgo, verde si lo baja.</p></section>
+
+<section class="card" id="historia"><div class="eti">Historia</div><h2>Cómo evolucionaron, desde 2000</h2>
+<p class="lead">Elegí un indicador y mirá su evolución: el canje de 2005, el desendeudamiento hasta 2011, la deuda de 2016-2019, el canje de 2020, la devaluación de 2023.</p>
+<div class="filtros"><select id="dp-hsel" aria-label="Indicador"></select></div>
+<div class="graf" id="dp-hgraf"></div>
+<p class="mut">Fuente: Secretaría de Finanzas, cuadro A.4.7 (anual hasta el año pasado y trimestral el año en curso). En % del PIB, la deuda se mide al tipo de cambio de fin de período: el pico de 2023 es por la devaluación de diciembre.</p></section>
+
+<section class="card" id="vence"><div class="eti">Qué vence</div><h2>Qué vence, mes a mes y año a año</h2>
+<p class="lead">Lo que hay que pagar o renovar, por moneda. Sin la deuda dentro del Estado.</p>
+<p id="dp-venc-txt"></p><div class="ley" id="dp-venc-ley"></div><div class="graf" id="dp-venc"></div>
+<h3>Capital que vence por año (miles de millones de US$)</h3>
+<div class="tabla"><table><tr><th>Año</th><th class="n">En pesos</th><th class="n">En moneda extranjera</th><th class="n">Total</th></tr>{vfilas}</table></div>
+<p class="mut">Mes a mes: en pesos, el valor actualizado de cada instrumento que vence (las LECAP y BONCAP pagan además los intereses capitalizados: el pago real es algo mayor); en dólares, pagos de bonos bono por bono (capital e intereses) y organismos (perfil oficial).
+Año a año: capital (cuadro A.3.7), incluida la deuda dentro del Estado. Todo al tipo de cambio de la fecha de los datos.</p></section>
+
+<section class="card" id="instrumentos"><div class="eti">Instrumentos</div><h2>Instrumento por instrumento</h2>
+<p class="lead">Todos los títulos y letras en circulación. Filtrá, buscá y bajá la tabla a Excel.</p>
+<div class="filtros"><select id="dp-fmon" aria-label="Moneda"></select><select id="dp-ftipo" aria-label="Tipo"></select><input id="dp-fq" type="search" placeholder="Buscar (ej. LECAP, 2027, GLOBAL)" aria-label="Buscar">
+<label><input type="checkbox" id="dp-fest"> incluir deuda dentro del Estado</label><a class="boton" href="datos/deuda_instrumentos.csv" download>Bajar a Excel (CSV)</a></div>
+<div class="tabla-scroll"><table id="dp-tabla"></table></div>
+<p class="mut">Secretaría de Finanzas, {d["fuente"]}: cuadros A.1.7 (pesos), A.1.8 (CER) y A.1.9 (moneda extranjera). Valor nominal actualizado (con CER o capitalización) en millones de US$ al tipo de cambio de la fecha de los datos. No incluye préstamos de organismos internacionales, que figuran como total en la sección "La deuda hoy".</p></section>
+
+<section class="card"><div class="eti">Proyección</div><h2>¿Y para adelante?</h2>
+<p class="lead">La proyección de la deuda (escenarios, estrés y abanico) está en <a href="index.html#publicas">Finanzas públicas</a>. Próximo paso acá: elegir con qué se refinancia lo que vence (LECAP, CER, dólares…) y ver el costo y el riesgo de cada estrategia.</p></section>
+<footer class="pie"><span>Hecho por <a href="https://www.linkedin.com/in/zago-pereyra-50bb212b2">Zago Pereyra</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="index.html">Monitor de bonos</a></footer>
+</main>
+<script type="application/json" id="dp-datos">{json.dumps(datos, ensure_ascii=False).replace("</", "<\\/")}</script>{SCRIPT}{SCRIPT_UX}</body></html>"""
+
+
+def escribir(sim: dict | None, so: dict | None) -> None:
+    import deuda_datos as DD
+    d = DD.armar(sim, so)
+    if not d:
+        return
+    (BASE / "docs" / "deuda.html").write_text(html(d), encoding="utf-8")
+    print("página: deuda.html")
