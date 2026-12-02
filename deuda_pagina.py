@@ -34,6 +34,12 @@ ESTILOS = """
 .tabla-scroll table{margin:0;width:100%}.tabla-scroll th{position:sticky;top:0;background:var(--card);z-index:1}
 .boton{display:inline-block;font-size:13.5px;font-weight:600;padding:7px 13px;border-radius:9px;border:1px solid var(--acento);color:var(--acento);text-decoration:none}
 .graf svg{display:block;width:100%}
+#informe{display:none}
+@media print{body.imprimiendo>*:not(#informe){display:none!important}body.imprimiendo #informe{display:block;font:10.5px/1.4 Inter,Arial,sans-serif;color:#111}
+#informe h1{font-size:16px;margin:0 0 2px}#informe h2{font-size:12.5px;margin:10px 0 3px}#informe p{margin:3px 0}#informe .m{color:#555;font-size:9.5px}
+#informe .k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}#informe .k div{border:1px solid #ccc;border-radius:6px;padding:4px 6px}#informe .k small{display:block;color:#555;font-size:9px}#informe .k b{font-size:13px}
+#informe table{width:100%;border-collapse:collapse;margin:2px 0 4px}#informe td,#informe th{border-bottom:1px solid #ddd;padding:2px 4px;text-align:left;font-size:9.5px}
+@page{size:A4;margin:12mm}}
 #dp td.n,#dp th.n{text-align:right;font-variant-numeric:tabular-nums}
 #dp table{width:100%;border-collapse:collapse}#dp td,#dp th{border-bottom:1px solid var(--line)}
 """
@@ -213,7 +219,7 @@ Rollover: no se calcula, porque los comunicados no informan todo lo que vencía 
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}{SO_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="#sostenibilidad">Proyección y estrés</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="#sostenibilidad">Proyección y estrés</a><a href="#exportar">Exportar</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>
@@ -266,6 +272,43 @@ Año a año: capital (cuadro A.3.7), incluida la deuda dentro del Estado. Todo a
 
 {estrategia}
 {proyeccion}
+<section class="card" id="exportar"><div class="eti">Exportar</div><h2>Llevate el escenario</h2>
+<p class="lead">Bajá todo lo que estás viendo, con tus supuestos de ahora, a Excel, o armá un informe de una página para imprimir o guardar en PDF.</p>
+<div class="filtros"><button type="button" class="boton" id="ex-xls">Bajar a Excel (todas las tablas)</button><button type="button" class="boton" id="ex-pdf">Informe de una página (PDF)</button></div>
+<p class="mut">El Excel trae una hoja por tabla: supuestos, proyección año por año, pruebas de estrés, estrategias, liquidez, indicadores de riesgo e instrumentos. El informe se abre en la ventana de impresión: elegí "Guardar como PDF". Ambos usan los valores que tengas cargados en cada herramienta en este momento.</p></section>
+<div id="informe" aria-hidden="true"></div>
+<script>addEventListener('DOMContentLoaded',()=>{{
+const $=id=>document.getElementById(id),D=JSON.parse($('dp-datos').textContent);
+const nf=(v,d=1)=>v==null||isNaN(v)?'–':(+v).toLocaleString('es-AR',{{minimumFractionDigits:d,maximumFractionDigits:d}});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]));
+const hoy=new Date().toISOString().slice(0,10);
+const filasDOM=sel=>[...document.querySelectorAll(sel+' tr')].map(tr=>[...tr.children].map(td=>td.innerText.replace(/\s+/g,' ').trim()));
+// ---------- Excel (SpreadsheetML: Excel lo abre como libro con varias hojas, sin librerías) ----------
+function celda(v){{const n=typeof v==='number'&&isFinite(v);return `<Cell><Data ss:Type="${{n?'Number':'String'}}">${{n?v:esc(v)}}</Data></Cell>`}}
+function hoja(nombre,filas){{return `<Worksheet ss:Name="${{esc(nombre).slice(0,31)}}"><Table>${{filas.map(f=>`<Row>${{f.map(celda).join('')}}</Row>`).join('')}}</Table></Worksheet>`}}
+$('ex-xls').onclick=()=>{{const X=window.DEUDA||{{}},hojas=[];
+  const p=X.proy;if(p){{hojas.push(hoja('Supuestos',[['Supuesto','Valor']].concat(Object.entries(p.st).map(([k,v])=>[k,v])).concat([['vista',p.vista],['fecha',hoy]])));
+    hojas.push(hoja('Proyeccion',[['Año','Total % PIB','Privados','Organismos internacionales','Estado / otros']].concat(p.filas)))}}
+  if(X.estres)hojas.push(hoja('Estres',[['Prueba','Deuda máxima 10 años','Deuda final','Necesidades de financiamiento máx. 3 años']].concat(X.estres.filas.map(f=>[f.n,+f.max.toFixed(1),+f.fin.toFixed(1),+f.nbf.toFixed(1)]))));
+  if(X.estr)hojas.push(hoja('Estrategias',[['Estrategia','Costo % PIB/año','Riesgo de costo','Deuda 5 años % PIB','% moneda extranjera','% CER','% vence 12 meses','Vida promedio','% colocado como se quería']].concat(X.estr.filas.map(f=>[f.n,+f.costo.toFixed(2),+f.riesgo.toFixed(2),+f.deuda.toFixed(1),+f.fx.toFixed(1),+f.cer.toFixed(1),+f.v12.toFixed(1),+f.vida.toFixed(2),+f.ok.toFixed(0)])).concat([[],['Mezcla de tu estrategia (%)']]).concat(Object.entries(X.estr.mix))));
+  if(X.liq)hojas.push(hoja('Liquidez',[['Concepto','Mill. US$']].concat(X.liq.detalle.map(([n,v])=>[n,Math.round(v)])).concat([['Total que sale',Math.round(X.liq.usos)],['Total que entra',Math.round(X.liq.fuentes)],['Falta (si es positivo)',Math.round(X.liq.brecha)],['Reservas netas supuestas',X.liq.netas],['Reservas brutas',X.liq.brutas]])));
+  hojas.push(hoja('Indicadores',filasDOM('.ind')));
+  hojas.push(hoja('Instrumentos',[['Bono','Instrumento','Tipo','Moneda','Vence','Mill. US$','Precio','TIR','Dentro del Estado']].concat(D.instrumentos.map(x=>[x.ticker||'',x.nombre,x.tipo,x.moneda,x.vencimiento||'',x.vn_actualizado,x.precio??'',x.tir??'',x.dentro_del_estado?'sí':'no']))));
+  const xml=`<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${{hojas.join('')}}</Workbook>`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml],{{type:'application/vnd.ms-excel'}}));a.download=`monitor_deuda_${{hoy}}.xls`;document.body.appendChild(a);a.click();a.remove()}};
+// ---------- Informe de una página ----------
+$('ex-pdf').onclick=()=>{{const X=window.DEUDA||{{}},inf=$('informe');document.body.appendChild(inf);
+  const tabla=(t,f)=>`<table><tr>${{t.map(x=>`<th>${{esc(x)}}</th>`).join('')}}</tr>${{f.map(r=>`<tr>${{r.map(x=>`<td>${{esc(x)}}</td>`).join('')}}</tr>`).join('')}}</table>`;
+  const kp=[...document.querySelectorAll('.hero .kpi')].map(k=>`<div><small>${{esc(k.querySelector('small').innerText)}}</small><b>${{esc(k.querySelector('b').innerText)}}</b></div>`).join('');
+  let h=`<h1>Monitor de deuda pública · informe del ${{hoy.split('-').reverse().join('/')}}</h1><p class="m">Administración Central. Datos oficiales (Secretaría de Finanzas, INDEC, BCRA) y supuestos del usuario. Por Zago Pereyra.</p><div class="k">${{kp}}</div>`;
+  h+=`<h2>Indicadores de riesgo</h2>`+tabla(['Indicador','Riesgo','Hoy','Fin del año pasado'],filasDOM('.ind').slice(1).map(r=>r.slice(0,4)));
+  if(X.proy){{const st=X.proy.st;h+=`<h2>Proyección a 10 años (${{esc(X.proy.vista)}})</h2><p>Supuestos: crecimiento ${{nf(st.g)}}%, superávit primario ${{nf(st.pb)}}% del PIB, tasa en dólares para deuda nueva ${{nf(st.iusd)}}%, suba del dólar real ${{nf(st.dq,0)}}% el primer año. ${{esc(X.proy.kpis.split(String.fromCharCode(10)).filter(Boolean).join(' · '))}}</p>`}}
+  if(X.estres)h+=tabla(['Prueba de estrés','Deuda máx. 10 años','Deuda final','Necesidades de financiamiento máx.'],X.estres.filas.map(f=>[f.n,nf(f.max,0)+'%',nf(f.fin,0)+'%',nf(f.nbf,0)+'%']));
+  if(X.estr)h+=`<h2>Estrategia de financiamiento (escenario ${{esc(X.estr.base)}})</h2>`+tabla(['Estrategia','Costo % PIB','Riesgo','% ME','% vence 12m','Colocado'],X.estr.filas.map(f=>[f.n,nf(f.costo,2),nf(f.riesgo,2),nf(f.fx,0)+'%',nf(f.v12,0)+'%',nf(f.ok,0)+'%']));
+  if(X.liq)h+=`<h2>Liquidez en dólares, 12 meses</h2><p>Salen US$ ${{nf(X.liq.usos/1000)}} mil M, entran US$ ${{nf(X.liq.fuentes/1000)}} mil M: ${{X.liq.brecha>0?'faltan':'sobran'}} US$ ${{nf(Math.abs(X.liq.brecha)/1000)}} mil M (${{nf(Math.abs(X.liq.brecha)/X.liq.netas*100,0)}}% de las reservas netas supuestas de US$ ${{nf(X.liq.netas,0)}} M).</p>`;
+  h+=`<p class="m">Fuentes y método: ver la página. Las proyecciones son ejercicios con supuestos, no pronósticos.</p>`;
+  inf.innerHTML=h;document.body.classList.add('imprimiendo');window.print();setTimeout(()=>document.body.classList.remove('imprimiendo'),500)}};
+}})</script>
 <footer class="pie"><span>Hecho por <a href="https://www.linkedin.com/in/zago-pereyra-50bb212b2">Zago Pereyra</a> · generado {datetime.now():%d/%m/%Y %H:%M}</span><a href="index.html">Monitor de bonos</a></footer>
 </main>
 <script type="application/json" id="dp-datos">{json.dumps(datos, ensure_ascii=False).replace("</", "<\\/")}</script>{SCRIPT}{SCRIPT_UX}</body></html>"""

@@ -214,6 +214,7 @@ function todo(){const tot=Object.values(mix).reduce((a,b)=>a+b,0);
   const filas=[['Tu estrategia',mix,true]].concat(Object.entries(PRESETS).map(([k,[n,m]])=>[n,m,false])).map(([n,m,tu])=>({n,tu,...evaluar(m)}));
   $('es-tabla').innerHTML='<tr><th>Estrategia</th><th class="n">Costo (% PIB por año)</th><th class="n">Riesgo (costo extra en estrés)</th><th class="n">Deuda a 5 años (% PIB)</th><th class="n">% moneda extranjera</th><th class="n">% CER</th><th class="n">Vence en 12 meses</th><th class="n">Vida promedio</th><th class="n">Se pudo colocar como querías</th></tr>'+
     filas.map(r=>`<tr class="${r.tu?'tuya':''}"><td>${r.n}</td><td class="n">${nf(r.costo,2)}</td><td class="n">${nf(r.riesgo,2)}</td><td class="n">${nf(r.deuda,1)}</td><td class="n">${nf(r.fx,0)}%</td><td class="n">${nf(r.cer,0)}%</td><td class="n">${nf(r.v12,0)}%</td><td class="n">${nf(r.vida,1)} años</td><td class="n" style="color:var(${r.ok<90?'--pierde':'--fg'})">${nf(r.ok,0)}%</td></tr>`).join('');
+  window.DEUDA=window.DEUDA||{};DEUDA.estr={base,usarTechos,mix:{...mix},filas:filas.map(({n,costo,riesgo,deuda,fx,cer,v12,vida,ok})=>({n,costo,riesgo,deuda,fx,cer,v12,vida,ok}))};
   // gráfico costo-riesgo
   const R=r=>eje==='costo'?r.riesgo:r.v12;
   const g2=$('es-graf'),W=Math.max(g2.clientWidth,300),H=280,ml=48,mr=14,mt=14,mb=40,xs=filas.map(r=>r.costo),ys=filas.map(R);

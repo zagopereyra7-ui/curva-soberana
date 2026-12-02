@@ -442,7 +442,8 @@ function todo(){for(const k of Object.keys(st)){const el=$('ds-'+k);if(el){el.va
    `<div class="kpi"><small>Superávit primario que la deja igual</small><b>${nf(est,1)}% del PIB</b><span>${pesos(est)}; supuesto ${nf(st.pb,1)}%</span></div>`;
   $('ds-tabla').innerHTML='<tr><th>Año</th><th class="n">Total</th><th class="n">Privados</th><th class="n">Organismos</th>'+(vista!=='neta'?'<th class="n">'+(vista==='bruta'?'Organismos del Estado':'Otros del Estado y BCRA')+'</th>':'')+'</tr>'+
     r.map(p=>`<tr><td>${p[0]}</td><td class="n"><b>${nf(p[1],1)}%</b></td><td class="n">${nf(p[2],1)}%</td><td class="n">${nf(p[3],1)}%</td>${vista!=='neta'?`<td class="n">${nf(p[4],1)}%</td>`:''}</tr>`).join('');
-  graf(r,ab);rmenosg(r)}
+  graf(r,ab);rmenosg(r);
+  window.DEUDA=window.DEUDA||{};DEUDA.proy={vista,abanico,st:{...st},filas:r.map(p=>p.slice(0,5)),kpis:$('ds-kpis').innerText,bandas:ab?ab.bandas:null}}
 function rmenosg(r){const g=$('ds-rg'),W=Math.max(g.clientWidth,300),H=150,ml=40,mr=8,mt=14,mb=22,f=r.slice(1);
   const v=f.map(p=>p[5]-p[6]),lo=Math.min(-4,...v),hi=Math.max(4,...v),bw=(W-ml-mr)/f.length*.6,X=i=>ml+(i+.5)*(W-ml-mr)/f.length,Y=x=>mt+(hi-x)/(hi-lo)*(H-mt-mb);
   let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tasa real menos crecimiento, por año">`;
@@ -492,7 +493,7 @@ function estres(){const filas=PRUEBAS.map(([id,n,f])=>{const sh=Array.from({leng
   const ext=(M.perfil||{}).externa, fx=(dP*fp.fx+dA*fa.fx+dM)/(dP+dA+dM)*100;
   const perfil=[['Riesgo país (pb)',K2.embi,200,600,0],['Deuda en moneda extranjera (% de la deuda)',fx,20,60,0],['Deuda en manos de no residentes (% de la deuda)',ext,15,45,0]];
   $('ds-perfil').innerHTML='<tr><th>Perfil de la deuda</th><th class="n">Hoy</th><th class="n">Bajo riesgo hasta</th><th class="n">Alto riesgo desde</th></tr>'+
-    perfil.filter(x=>x[1]!=null).map(([n,v,a,b])=>`<tr><td>${n}</td><td class="n" style="background:${v>=b?'rgba(200,50,30,.18)':v>=a?'rgba(201,138,0,.18)':'rgba(47,138,78,.14)'}"><b>${nf(v,0)}</b></td><td class="n">${a}</td><td class="n">${b}</td></tr>`).join('')}
+    (window.DEUDA=window.DEUDA||{},DEUDA.estres={filas,perfil:perfil.filter(x=>x[1]!=null)},'')+perfil.filter(x=>x[1]!=null).map(([n,v,a,b])=>`<tr><td>${n}</td><td class="n" style="background:${v>=b?'rgba(200,50,30,.18)':v>=a?'rgba(201,138,0,.18)':'rgba(47,138,78,.14)'}"><b>${nf(v,0)}</b></td><td class="n">${a}</td><td class="n">${b}</td></tr>`).join('')}
 const _todo=todo;todo=function(){_todo();estres()};
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{todo();vencimientos()},150)});todo();vencimientos();
 })()</script>"""
