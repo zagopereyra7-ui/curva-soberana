@@ -69,7 +69,8 @@ def leer_comunicados() -> list[dict]:
             if len(plata) < 3:
                 continue
             vto = _fecha_texto(x)
-            moneda = "usd" if plata[-1][0] == "USD" and "dólar linked" not in seccion and "dual" not in seccion and "linked" not in x.lower() else \
+            dl_nombre = bool(re.search(r"VINCULAD|LINKED|DUAL", x.upper()))
+            moneda = "usd" if plata[-1][0] == "USD" and "linked" not in seccion and "dual" not in seccion and not dl_nombre else \
                      "dl" if plata[-1][0] == "USD" else "cer" if "cer" in seccion or "CER" in x else "tamar" if "tamar" in seccion or "TAMAR" in x else "fija"
             out_i = {"ticker": mt.group(1), "nueva": mt.group(2) == "nueva", "nombre": x.split("(")[0].strip(), "vto": vto.isoformat() if vto else None,
                      "moneda": moneda, "vno_adj": plata[1][1], "ve_adj": plata[2][1] if plata[2][0] == "$" else None, "vno_circ": plata[-1][1],

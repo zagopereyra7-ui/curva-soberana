@@ -34,6 +34,44 @@ def _curva(activos, tipo, campo="tir"):
     return [[round(t, 3), round(v, 3)] for t, v in pts if t > 0.05]
 
 
+def techos_demanda() -> dict:
+    """Cuánto se colocó de cada tipo de instrumento en las licitaciones de los últimos 12 meses (millones de US$ al A3500
+    de cada licitación): máximo en un mes, promedio por mes y máximo en una licitación. Sirve de techo por defecto."""
+    import stock_diario as S
+    import instrumentos as I
+    from datetime import timedelta
+    hoy = date.today()
+    desde = (hoy - timedelta(days=365)).isoformat()
+    tc = {k.isoformat(): v for k, v in I.serie_bcra(5, (hoy - timedelta(days=400)).isoformat(), hoy.isoformat()).items()}
+    tcf = lambda f: tc[max(k for k in tc if k <= f)]
+
+    def cubo(x, f):
+        if not x.get("vto"):
+            return None
+        a = (date.fromisoformat(x["vto"]) - date.fromisoformat(f)).days / 365
+        m = x["moneda"]
+        return ("lecap" if a <= 1.25 else "boncap") if m == "fija" else ("cer2" if a <= 3 else "cer5") if m == "cer" else \
+            "dl" if m == "dl" else "usd5" if m == "usd" else None
+    por: dict = {}
+    for c in S.leer_comunicados():
+        if c["fecha"] < desde:
+            continue
+        for x in c["instrumentos"]:
+            b = cubo(x, c["fecha"])
+            if not b:
+                continue
+            ve = x["ve_adj"] if x["ve_adj"] else (x["vno_adj"] * tcf(c["fecha"]) if x["moneda"] in ("usd", "dl") else None)
+            if not ve:
+                continue
+            usd = ve / tcf(c["fecha"])
+            d = por.setdefault(b, {"meses": {}, "max_lic": 0.0, "n": 0})
+            d["meses"][c["fecha"][:7]] = d["meses"].get(c["fecha"][:7], 0) + usd
+            d["max_lic"] = max(d["max_lic"], usd)
+            d["n"] += 1
+    return {b: {"max_mes": round(max(d["meses"].values())), "prom_mes": round(sum(d["meses"].values()) / 12), "max_lic": round(d["max_lic"]), "n": d["n"]}
+            for b, d in por.items()}
+
+
 def exportar(sim: dict, dd: dict) -> dict | None:
     """Tramos de deuda de partida, curvas de mercado y escenarios macro."""
     if not sim or not dd:
@@ -93,7 +131,12 @@ def exportar(sim: dict, dd: dict) -> dict | None:
         rem = {"inf": inf, "dev": dev, "edicion": R.cargar().get("edicion")}
     except Exception as e:  # noqa: BLE001
         print("estrategia (REM):", e)
-    return {"tramos": tramos, "usd5": usd5, "multi": multi, "multi_tasa": (th.get("multi") or .05) * 100, "curvas": curvas, "usd_ny": usd_ny,
+    try:
+        techos = techos_demanda()
+    except Exception as e:  # noqa: BLE001
+        print("estrategia (techos de demanda):", e)
+        techos = {}
+    return {"tramos": tramos, "usd5": usd5, "techos": techos, "multi": multi, "multi_tasa": (th.get("multi") or .05) * 100, "curvas": curvas, "usd_ny": usd_ny,
             "pib_usd": a["total"][0] / a["total"][1] * 100, "superavit": (dd.get("superavit") or {}).get("valor"),
             "rem": rem, "neutro": sim.get("neutro"), "periodo": dd.get("periodo"), "hoy": hoy.isoformat()}
 
@@ -113,6 +156,8 @@ ESTILOS = """
 #es .graf svg{display:block;width:100%}
 #es table td,#es table th{padding:7px 9px}
 #es .tuya td{font-weight:700;background:var(--hover)}
+#es .techo{font:inherit;font-size:12px;text-align:right;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px 5px}
+#es small.ref{font-size:10.5px;opacity:.85}
 #es .ds-ref{font-size:12.5px;color:var(--mut);margin:6px 0 10px}
 """
 
@@ -126,8 +171,12 @@ const C=E.curvas, ny=E.usd_ny||interp(C.usd,10);
 const INS=[['lecap','LECAP 1 año','fija',12,interp(C.fija,1)],['boncap','BONCAP 2 años','fija',24,interp(C.fija,2)],['cer2','CER 2 años','cer',24,interp(C.cer,2)],
   ['cer5','CER 5 años','cer',60,interp(C.cer,5)],['dl','Dólar linked 1 año','dl',12,interp(C.dl,1)],['usd5','Dólares 5 años (ley local)','usd',60,E.usd5??interp(C.usd,5)],['usd10','Dólares 10 años (ley NY)','usd',120,ny]]
   .filter(x=>x[4]!=null);
-const PRESETS={hoy:['Como se emite hoy',{lecap:45,boncap:20,cer2:25,dl:10}],corto:['Todo corto en pesos',{lecap:100}],cer:['Alargar en CER',{lecap:20,cer2:30,cer5:50}],
+// mezcla real del último año: promedio mensual colocado de cada tipo en las licitaciones (redondeado a 5%; el resto, LECAP)
+const MIX_HIST=(()=>{const T=E.techos||{},ids=['lecap','boncap','cer2','cer5','dl','usd5'],tot=ids.reduce((s,k)=>s+((T[k]||{}).prom_mes||0),0);
+  if(!tot)return {lecap:45,cer2:25,dl:30};const m={};let suma=0;for(const k of ids.slice(1)){const v=Math.round(((T[k]||{}).prom_mes||0)/tot*20)*5;if(v>0){m[k]=v;suma+=v}}m.lecap=100-suma;return m})();
+const PRESETS={hoy:['Como se emitió el último año',MIX_HIST],corto:['Todo corto en pesos',{lecap:100}],cer:['Alargar en CER',{lecap:20,cer2:30,cer5:50}],
   usd:['Volver a los dólares',{lecap:30,cer2:20,usd5:20,usd10:30}],largo:['Lo más largo posible',{boncap:20,cer5:50,usd10:30}]};
+const TH=E.techos||{};let techo=Object.fromEntries(INS.map(([id])=>[id,TH[id]?TH[id].max_mes:0])), usarTechos=true;
 let mix={...PRESETS.hoy[1]}, base='mercado', eje='costo', pb=E.superavit!=null?+E.superavit.toFixed(1):1, g=2.2;
 // escenarios macro: inflación y devaluación anuales por año (0..4)
 function macro(tipo){const inf=[],dev=[];
@@ -137,7 +186,7 @@ function macro(tipo){const inf=[],dev=[];
   return {inf,dev}}
 // motor: devuelve costo anual promedio (% PIB), composición e indicadores al final
 function correr(mx,esc,estres){const M=macro(esc),sh=estres||{inf:0,dq:0,tasa:0};
-  let tr=E.tramos.map(x=>({...x})), multi=E.multi, costo=0, pib=PIB0, emitido=0;
+  let tr=E.tramos.map(x=>({...x})), multi=E.multi, costo=0, pib=PIB0, emitido=0, forzado=0;
   const tot=mx?Object.values(mx).reduce((a,b)=>a+b,0):0;
   for(let m=0;m<MES;m++){const k=Math.floor(m/12),pi=(M.inf[k]+sh.inf)/100,de=(M.dev[k]+sh.inf)/100+(m<12?sh.dq/100/12:0),gm=Math.pow(1+g/100,1/12);
     const fR=(t,r)=>t==='cer'?Math.pow(1+r/100,1/12):t==='fija'?Math.pow(1+r/100,1/12)/Math.pow(1+pi,1/12):Math.pow(1+r/100,1/12)*Math.pow(1+de,1/12)/Math.pow(1+pi,1/12)/(t==='usd'?Math.pow(1+PI_US/100,1/12)*0+1:1);
@@ -146,11 +195,16 @@ function correr(mx,esc,estres){const M=macro(esc),sh=estres||{inf:0,dq:0,tasa:0}
     for(const x of tr){if(x.m<=0)continue;const f=fR(x.t,x.r);costo+=x.m*(f-1);x.m*=f;if(x.v===m){vence+=x.m;x.m=0}}
     const fm=Math.pow(1+E.multi_tasa/100,1/12)*Math.pow(1+de,1/12)/Math.pow(1+pi,1/12);costo+=multi*(fm-1);multi*=fm;
     pib*=gm; const necesidad=Math.max(0,vence-pb/100*pib/12);
-    if(necesidad>0&&tot>0)for(const [id,,t,pl,r0] of INS){const w=(mx[id]||0)/tot;if(w>0){tr.push({t,m:necesidad*w,v:m+pl,r:r0+(m<24?sh.tasa:0)+(t==='fija'?sh.inf:0)});emitido+=necesidad*w}}
+    // cada instrumento coloca lo que pide la mezcla hasta su techo de demanda por mes; lo que no entra va a LECAP (el más líquido)
+    if(necesidad>0&&tot>0){let resto=0;
+      for(const [id,,t,pl,r0] of INS){const w=(mx[id]||0)/tot;if(w<=0)continue;let q=necesidad*w;
+        if(usarTechos&&id!=='lecap'&&q>techo[id]){resto+=q-techo[id];q=techo[id]}
+        if(q>0)tr.push({t,m:q,v:m+pl,r:r0+(m<24?sh.tasa:0)+(t==='fija'?sh.inf:0)});emitido+=q}
+      if(resto>0){const L=INS.find(x=>x[0]==='lecap');tr.push({t:'fija',m:resto,v:m+L[3],r:L[4]+(m<24?sh.tasa:0)+sh.inf});forzado+=resto;emitido+=resto}}
     tr=tr.filter(x=>x.m>0.01)}
   const st=tr.reduce((s,x)=>s+x.m,0)+multi, fx=tr.filter(x=>x.t==='usd'||x.t==='dl').reduce((s,x)=>s+x.m,0)+multi, cer=tr.filter(x=>x.t==='cer').reduce((s,x)=>s+x.m,0);
   const v12=tr.filter(x=>x.v<MES+12).reduce((s,x)=>s+x.m,0), vida=tr.reduce((s,x)=>s+x.m*Math.max(0,x.v-MES),0)/Math.max(1,st-multi)/12;
-  return {costo:costo/5/((PIB0+pib)/2)*100, deuda:st/pib*100, fx:fx/st*100, cer:cer/st*100, v12:v12/st*100, vida}}
+  return {costo:costo/5/((PIB0+pib)/2)*100, deuda:st/pib*100, fx:fx/st*100, cer:cer/st*100, v12:v12/st*100, vida, ok:emitido>0?(1-forzado/emitido)*100:100}}
 const ESTRES={inf:10,dq:30,tasa:5};
 function evaluar(mx){const b=correr(mx,base),s=correr(mx,base,ESTRES);return {...b,riesgo:s.costo-b.costo,estres:s.costo}}
 function todo(){const tot=Object.values(mix).reduce((a,b)=>a+b,0);
@@ -158,8 +212,8 @@ function todo(){const tot=Object.values(mix).reduce((a,b)=>a+b,0);
   $('es-suma').textContent=tot===100?'La mezcla suma 100%.':`La mezcla suma ${tot}%: se reparte en proporción.`;$('es-suma').className='suma'+(tot===100?'':' mal');
   $('es-pb-o').textContent=nf(pb,1)+'% del PIB';$('es-g-o').textContent=nf(g,1)+'%';
   const filas=[['Tu estrategia',mix,true]].concat(Object.entries(PRESETS).map(([k,[n,m]])=>[n,m,false])).map(([n,m,tu])=>({n,tu,...evaluar(m)}));
-  $('es-tabla').innerHTML='<tr><th>Estrategia</th><th class="n">Costo (% PIB por año)</th><th class="n">Riesgo (costo extra en estrés)</th><th class="n">Deuda a 5 años (% PIB)</th><th class="n">% moneda extranjera</th><th class="n">% CER</th><th class="n">Vence en 12 meses</th><th class="n">Vida promedio</th></tr>'+
-    filas.map(r=>`<tr class="${r.tu?'tuya':''}"><td>${r.n}</td><td class="n">${nf(r.costo,2)}</td><td class="n">${nf(r.riesgo,2)}</td><td class="n">${nf(r.deuda,1)}</td><td class="n">${nf(r.fx,0)}%</td><td class="n">${nf(r.cer,0)}%</td><td class="n">${nf(r.v12,0)}%</td><td class="n">${nf(r.vida,1)} años</td></tr>`).join('');
+  $('es-tabla').innerHTML='<tr><th>Estrategia</th><th class="n">Costo (% PIB por año)</th><th class="n">Riesgo (costo extra en estrés)</th><th class="n">Deuda a 5 años (% PIB)</th><th class="n">% moneda extranjera</th><th class="n">% CER</th><th class="n">Vence en 12 meses</th><th class="n">Vida promedio</th><th class="n">Se pudo colocar como querías</th></tr>'+
+    filas.map(r=>`<tr class="${r.tu?'tuya':''}"><td>${r.n}</td><td class="n">${nf(r.costo,2)}</td><td class="n">${nf(r.riesgo,2)}</td><td class="n">${nf(r.deuda,1)}</td><td class="n">${nf(r.fx,0)}%</td><td class="n">${nf(r.cer,0)}%</td><td class="n">${nf(r.v12,0)}%</td><td class="n">${nf(r.vida,1)} años</td><td class="n" style="color:var(${r.ok<90?'--pierde':'--fg'})">${nf(r.ok,0)}%</td></tr>`).join('');
   // gráfico costo-riesgo
   const R=r=>eje==='costo'?r.riesgo:r.v12;
   const g2=$('es-graf'),W=Math.max(g2.clientWidth,300),H=280,ml=48,mr=14,mt=14,mb=40,xs=filas.map(r=>r.costo),ys=filas.map(R);
@@ -173,10 +227,12 @@ function todo(){const tot=Object.values(mix).reduce((a,b)=>a+b,0);
   g2.innerHTML=s+'</svg>';
   const M=macro(base);$('es-macro').innerHTML=`Escenario base (${base==='rem'?'REM '+(E.rem?E.rem.edicion:''):'mercado'}): inflación ${M.inf.slice(0,3).map(v=>nf(v,0)+'%').join(', ')} y devaluación ${M.dev.slice(0,3).map(v=>nf(v,0)+'%').join(', ')} en los próximos 3 años. Estrés: inflación y devaluación 10 puntos más por año (y la tasa fija nueva sube esos 10 puntos), el dólar real salta 30% el primer año y las tasas para refinanciar suben 5 puntos más los primeros 2 años.`}
 const raiz=$('es');
-$('es-mix').innerHTML=INS.map(([id,n,,,r])=>`<label>${n} <output id="es-${id}-o"></output><input type="range" id="es-${id}" min="0" max="100" step="5"><small>tasa de hoy ${nf(r,1)}%${id.startsWith('cer')?' + CER':id==='dl'?' + dólar':''}</small></label>`).join('');
+$('es-mix').innerHTML=INS.map(([id,n,,,r])=>{const h=TH[id];return `<label>${n} <output id="es-${id}-o"></output><input type="range" id="es-${id}" min="0" max="100" step="5"><small>tasa de hoy ${nf(r,1)}%${id.startsWith('cer')?' + CER':id==='dl'?' + dólar':''}</small>`+
+  (id==='lecap'?`<small>sin techo: es donde va lo que no entra en los demás</small>`:`<small>techo por mes: US$ <input type="number" class="techo" data-t="${id}" value="${techo[id]}" step="250" style="width:78px"> M</small><small class="ref">${h?`último año: máx. US$ ${nf(h.max_mes,0)} M en un mes, promedio ${nf(h.prom_mes,0)} M (${h.n} colocaciones)`:'sin colocaciones en el último año'}</small>`)+'</label>'}).join('');
+raiz.addEventListener('change',e=>{if(e.target.classList.contains('techo')){techo[e.target.dataset.t]=+e.target.value||0;todo()}});
 $('es-pre').innerHTML='<span>Probá:</span>'+Object.entries(PRESETS).map(([k,[n]])=>`<button type="button" class="chip${k==='hoy'?' on':''}" data-p="${k}">${n}</button>`).join('');
 raiz.addEventListener('input',e=>{const id=(e.target.id||'').replace('es-','');if(id==='pb'){pb=+e.target.value}else if(id==='g'){g=+e.target.value}else if(INS.some(x=>x[0]===id)){mix[id]=+e.target.value;raiz.querySelectorAll('[data-p]').forEach(c=>c.classList.remove('on'))}else return;todo()});
-raiz.addEventListener('click',e=>{const b=e.target.closest('[data-p],[data-b],[data-eje]');if(!b)return;if(b.dataset.eje){eje=b.dataset.eje;raiz.querySelectorAll('[data-eje]').forEach(c=>c.classList.toggle('on',c===b))}else if(b.dataset.p){mix={...PRESETS[b.dataset.p][1]};raiz.querySelectorAll('[data-p]').forEach(c=>c.classList.toggle('on',c===b))}else{base=b.dataset.b;raiz.querySelectorAll('[data-b]').forEach(c=>c.classList.toggle('on',c===b))}todo()});
+raiz.addEventListener('click',e=>{const b=e.target.closest('[data-p],[data-b],[data-eje],[data-tch]');if(!b)return;if(b.dataset.tch){usarTechos=b.dataset.tch==='si';raiz.querySelectorAll('[data-tch]').forEach(c=>c.classList.toggle('on',c===b))}else if(b.dataset.eje){eje=b.dataset.eje;raiz.querySelectorAll('[data-eje]').forEach(c=>c.classList.toggle('on',c===b))}else if(b.dataset.p){mix={...PRESETS[b.dataset.p][1]};raiz.querySelectorAll('[data-p]').forEach(c=>c.classList.toggle('on',c===b))}else{base=b.dataset.b;raiz.querySelectorAll('[data-b]').forEach(c=>c.classList.toggle('on',c===b))}todo()});
 $('es-pb').value=pb;$('es-g').value=g;
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(todo,150)});todo();
 })()</script>"""
@@ -191,6 +247,7 @@ def seccion(datos: dict | None) -> str:
 <div class="guia"><div><i>✎</i><span><b>Qué hacés</b>Armá la mezcla de instrumentos para refinanciar (o probá una estrategia armada) y elegí el escenario base: REM o mercado.</span></div><div><i>→</i><span><b>Qué ves</b>Cuánto cuesta cada estrategia, cuánto más costaría si las cosas salen mal y cómo queda la deuda en 5 años.</span></div></div>
 <div class="fila"><span>Escenario base:</span><button type="button" class="chip on" data-b="mercado">Mercado (lo que descuentan los bonos)</button><button type="button" class="chip" data-b="rem">REM (lo que esperan los economistas)</button></div>
 <div class="fila" id="es-pre"></div>
+<div class="fila"><span>Techos de demanda:</span><button type="button" class="chip on" data-tch="si">Aplicar (lo que el mercado mostró que compra)</button><button type="button" class="chip" data-tch="no">Sin techos (se coloca todo lo que pidas)</button></div>
 <div class="ctr" id="es-mix"></div>
 <p class="suma" id="es-suma"></p>
 <div class="ctr"><label>Superávit primario <output id="es-pb-o"></output><input type="range" id="es-pb" min="-3" max="4" step=".1"><small>baja lo que hay que refinanciar</small></label>
@@ -203,6 +260,7 @@ Hoy, alargar es caro: los bonos CER y en dólares que vencen después del cambio
 Datos al {datos.get("periodo", "")}: lo que venció desde entonces se toma como renovado al comienzo con tu estrategia. Cada mes, lo que vence menos el superávit primario se refinancia con tu mezcla a las tasas de hoy de la curva para ese plazo
 (tasa fija: LECAP y BONCAP; CER; dólar linked; dólares: bonos en dólares de ley local y, a 10 años, riesgo país + Treasury). Los organismos (FMI, BID, Banco Mundial) se renuevan solos a su tasa.
 Costo: lo que crece en términos reales la deuda por intereses y por el movimiento del dólar, promedio por año en % del PIB. Riesgo: costo extra en el escenario de estrés. Escenario de mercado: inflación = tasa fija contra CER; devaluación = tasa fija contra dólar linked (a 1 y 2 años).
+Techos de demanda: por defecto, el máximo colocado en un mes de cada tipo de instrumento en las licitaciones de los últimos 12 meses (comunicados oficiales de resultado; valor efectivo en dólares al A3500 de cada licitación); lo que la mezcla pide por encima del techo se coloca en LECAP, y la tabla muestra qué parte se pudo colocar como querías. La demanda cambia con el contexto (elecciones, tasas, liquidez de los bancos): los techos son una referencia, editable. Dólares a 10 años ley Nueva York: no hubo colocaciones en el último año.
 Simplificaciones: tasas de emisión fijas (las de hoy, salvo el estrés), sin efecto de lo que se emite sobre las tasas, cupones de pesos capitalizados.</p>
 </div>
 <script type="application/json" id="es-datos">{json.dumps(datos, ensure_ascii=False)}</script>{SCRIPT}</section>"""
