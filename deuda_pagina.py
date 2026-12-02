@@ -244,7 +244,7 @@ Rollover: no se calcula, porque los comunicados no informan todo lo que vencía 
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>{ESTILO_UX}{ESTILOS}{ES_EST}{LQ_EST}{SO_EST}</style></head><body>
 <header class="top"><div class="top-in"><a class="marca" href="deuda.html">Monitor de deuda pública <span>AR</span></a>
-<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#estrategia">Estrategia</a><a href="#sostenibilidad">Proyección y estrés</a><a href="#exportar">Exportar</a><a href="index.html">Bonos</a></nav>
+<nav class="nav"><a href="#dia">90 días</a><a href="#liquidez">Liquidez</a><a href="#hoy">Hoy</a><a href="#riesgo">Riesgo</a><a href="#historia">Historia</a><a href="#vence">Qué vence</a><a href="#instrumentos">Instrumentos</a><a href="#licitaciones">Licitaciones</a><a href="#estrategia">Estrategia</a><a href="#sostenibilidad">Proyección y estrés</a><a href="#exportar">Exportar</a><a href="index.html">Bonos</a></nav>
 <button type="button" class="tema" aria-label="Cambiar tema claro u oscuro">☾</button></div></header>
 <main id="dp">
 <div class="hero"><h1>Monitor de deuda pública</h1>
@@ -317,6 +317,7 @@ $('ex-xls').onclick=()=>{{const X=window.DEUDA||{{}},hojas=[];
     hojas.push(hoja('Proyeccion',[['Año','Total % PIB','Privados','Organismos internacionales','Estado / otros']].concat(p.filas)))}}
   if(X.estres)hojas.push(hoja('Estres',[['Prueba','Deuda máxima 10 años','Deuda final','Necesidades de financiamiento máx. 3 años']].concat(X.estres.filas.map(f=>[f.n,+f.max.toFixed(1),+f.fin.toFixed(1),+f.nbf.toFixed(1)]))));
   if(X.estr)hojas.push(hoja('Estrategias',[['Estrategia','Costo % PIB/año','Riesgo de costo','Deuda al final % PIB','% moneda extranjera','% CER','% vence 12 meses','Vida promedio','% colocado como se quería']].concat(X.estr.filas.map(f=>[f.n,+f.costo.toFixed(2),+f.riesgo.toFixed(2),+f.deuda.toFixed(1),+f.fx.toFixed(1),+f.cer.toFixed(1),+f.v12.toFixed(1),+f.vida.toFixed(2),+f.ok.toFixed(0)])).concat([[],['Mezcla de tu estrategia (%)']]).concat(Object.entries(X.estr.mix))));
+  if(X.lic)hojas.push(hoja('Licitaciones',[['Mes','Vence lo que ya existía (billones $)','Vence lo emitido en la simulación','Total','Se renueva %','Se renueva','Colchón al cierre']].concat(X.lic.filas)));
   if(X.liq)hojas.push(hoja('Liquidez',[['Concepto','Mill. US$']].concat(X.liq.detalle.map(([n,v])=>[n,Math.round(v)])).concat([['Total que sale',Math.round(X.liq.usos)],['Total que entra',Math.round(X.liq.fuentes)],['Falta (si es positivo)',Math.round(X.liq.brecha)],['Reservas netas supuestas',X.liq.netas],['Reservas brutas',X.liq.brutas]])));
   hojas.push(hoja('Indicadores',filasDOM('.ind')));
   hojas.push(hoja('Instrumentos',[['Bono','Instrumento','Tipo','Moneda','Vence','Mill. US$','Precio','TIR','Dentro del Estado']].concat(D.instrumentos.map(x=>[x.ticker||'',x.nombre,x.tipo,x.moneda,x.vencimiento||'',x.vn_actualizado,x.precio??'',x.tir??'',x.dentro_del_estado?'sí':'no']))));
@@ -375,10 +376,11 @@ def escribir(sim: dict | None, so: dict | None) -> None:
     d = DD.armar(sim, so)
     if not d:
         return
-    est = ""
+    est, esd = "", None
     try:
         import estrategia as ES
-        est = ES.seccion(ES.exportar(sim, d))
+        esd = ES.exportar(sim, d)
+        est = ES.seccion(esd)
     except Exception as e:  # noqa: BLE001
         print("estrategia:", e)
     sd = None
@@ -387,12 +389,18 @@ def escribir(sim: dict | None, so: dict | None) -> None:
         sd = SD.armar(d, sim)
     except Exception as e:  # noqa: BLE001
         print("stock diario:", e)
-    lq = ""
+    lq, lqd = "", None
     try:
         import liquidez as LQ
-        lq = LQ.seccion(LQ.exportar(d, sd))
+        lqd = LQ.exportar(d, sd)
+        lq = LQ.seccion(lqd)
     except Exception as e:  # noqa: BLE001
         print("liquidez:", e)
+    try:
+        import licitaciones as LI
+        est = LI.seccion(LI.exportar(sd, esd, lqd)) + est
+    except Exception as e:  # noqa: BLE001
+        print("licitaciones:", e)
     pr = ""
     try:
         import sostenibilidad as SOS
