@@ -62,6 +62,32 @@ def _serie_vars(col: str) -> pd.Series:
     return v[col].dropna()
 
 
+YAHOO = {"ust10": "^TNX", "dxy": "DX-Y.NYB", "soja": "ZS=F", "brent": "BZ=F"}
+
+
+def _serie_yahoo(clave: str) -> pd.Series | None:
+    """Datos de afuera DIARIOS (series_extra los tiene semanales), para comparar la misma fecha que el resto.
+    Se guardan en datos/semanal/mundo_diario.json; si Yahoo no responde se usa lo guardado."""
+    import urllib.parse
+    import urllib.request
+    cache = SEM / "mundo_diario.json"
+    guardado = json.load(open(cache, encoding="utf-8")) if cache.exists() else {}
+    try:
+        u = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(YAHOO[clave])}?range=2y&interval=1d"
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as r:
+            res = json.loads(r.read())["chart"]["result"][0]
+        pts = {dt.datetime.fromtimestamp(ts, dt.timezone.utc).date().isoformat(): c
+               for ts, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]) if c is not None}
+        guardado[clave] = pts
+        SEM.mkdir(parents=True, exist_ok=True)
+        json.dump(guardado, open(cache, "w", encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        pass
+    if clave not in guardado:
+        return None
+    return pd.Series({pd.Timestamp(k): float(v) for k, v in guardado[clave].items()}).sort_index()
+
+
 def _serie_extra(clave: str) -> pd.Series:
     d = json.load(open(DATOS / "series_extra.json", encoding="utf-8"))[clave]
     s = pd.Series({pd.Timestamp(f): float(x) for f, x in d}).sort_index()
@@ -90,7 +116,9 @@ VARIABLES = [
 
 def serie(var) -> pd.Series:
     _, _, _, origen, clave, *_ = var
-    s = _serie_vars(clave) if origen == "vars" else _serie_extra(clave)
+    s = _serie_vars(clave) if origen == "vars" else ((clave in YAHOO and _serie_yahoo(clave)) if clave in YAHOO else None)
+    if s is None or s is False or len(s) == 0:
+        s = _serie_extra(clave)
     if clave == "soja":                      # US¢/bushel -> US$/tonelada
         s = s * 0.367437
     return s
@@ -154,7 +182,11 @@ def hechos_variables(f: pd.Timestamp) -> list[dict]:
             fe0, v0 = (prev.index[-1], float(prev.iloc[-1])) if len(prev) else (None, None)
             ref = f"{MESES_L[fe.month - 1]} vs. {MESES_L[fe0.month - 1]}" if fe0 is not None else ""
         else:
-            fe0, v0 = valor_en(s, f - pd.Timedelta(days=7))
+            fe0, v0 = valor_en(s, fe - pd.Timedelta(days=7))
+            # misma ventana para todas: si el dato de hace una semana es demasiado viejo, no se compara
+            tol = TOLERANCIA_DIAS
+            if fe0 is not None and (fe - fe0).days > 7 + tol:   # sin dato cercano a una semana antes: no se compara
+                fe0, v0 = None, None
             ref = f"{ffecha(fe)} vs. {ffecha(fe0)}" if fe0 is not None else ""
         d = {"id": vid, "nombre": nombre, "grupo": grupo, "unidad": unidad, "nota": nota,
              "fecha": fe.date().isoformat(), "valor": round(v, 4), "valor_txt": _txt_valor(v, unidad, dec),
@@ -173,9 +205,15 @@ def hechos_variables(f: pd.Timestamp) -> list[dict]:
     return out
 
 
-def _fecha_semana_antes(fechas: list[str], f: pd.Timestamp) -> str | None:
-    ant = [x for x in fechas if pd.Timestamp(x) <= f - pd.Timedelta(days=6)]
-    return max(ant) if ant else (min(fechas) if fechas and min(fechas) < f.date().isoformat() else None)
+TOLERANCIA_DIAS = 4   # si no hay dato exactamente una semana antes (feriado), se acepta hasta 4 días antes
+
+
+def _fecha_semana_antes(fechas: list[str], f: pd.Timestamp, tol: int = TOLERANCIA_DIAS) -> str | None:
+    """Misma fecha de la semana anterior (viernes contra viernes). Si ese día no hubo rueda, el último dato
+    hasta `tol` días antes. Si no hay, None: mejor no comparar que comparar contra otra ventana."""
+    obj = f - pd.Timedelta(days=7)
+    ant = [x for x in fechas if obj - pd.Timedelta(days=tol) <= pd.Timestamp(x) <= obj]
+    return max(ant) if ant else None
 
 
 NOMBRE_CURVA = {"pesos_fija": "Tasa fija (LECAP/BONCAP)", "cer": "CER (ajustan por inflación)",
@@ -784,7 +822,8 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <section class="hero" id="informe"><div class="etiqueta">Informe semanal · {h['semana_txt']}</div>
 <h1>{html.escape(titulo)}</h1><p class="bajada">{bajada}</p>
 <div class="sellos"><span class="sello">✎ Redactado por IA (Claude) a partir de los datos</span>{sello_ver}
-<span class="sello">Datos al <b>{h['fecha_txt']}</b></span></div></section>
+<span class="sello">Datos al <b>{h['fecha_txt']}</b></span>
+<span class="sello" title="Cada dato se compara con la misma fecha de la semana anterior. Los que se publican con rezago (reservas, TAMAR, BADLAR) comparan su último dato con el de una semana antes.">Variaciones: <b>{h['curvas_pesos']['comparacion'] or 'sin semana anterior'}</b></span></div></section>
 <div class="grid2"><article class="card informe">{cuerpo}</article>{lateral(h)}</div>
 
 <section id="tablero"><div class="seccion-t"><h2>Tablero</h2><p>Último dato, cambio contra la semana anterior (o el mes anterior en los datos mensuales) y los últimos 4 meses.</p></div>

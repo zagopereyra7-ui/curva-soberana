@@ -25,7 +25,7 @@ import feriados as F
 ATRASO = {"diaria": 2, "reservas": 3, "semanal": 9, "mensual": 75}
 FREQ = {"a3500": "diaria", "mep": "diaria", "ccl": "diaria", "brecha": "diaria", "embi": "diaria", "caucion": "diaria",
         "tamar": "diaria", "badlar": "diaria", "reservas": "reservas", "inf_mes": "mensual", "inf_esp12": "mensual",
-        "ust10": "semanal", "dxy": "semanal", "soja": "semanal", "brent": "semanal"}
+        "ust10": "diaria", "dxy": "diaria", "soja": "diaria", "brent": "diaria"}
 SEGUNDA_FUENTE = {"a3500": "mayorista", "mep": "bolsa", "ccl": "contadoconliqui"}
 TOL_SEGUNDA = 1.5          # % de diferencia tolerada contra la otra fuente
 UMBRAL_VECINOS = {"pesos_fija": 4.0, "cer": 3.0, "dolar_linked": 6.0, "usd": 4.0}   # pp de TIR
