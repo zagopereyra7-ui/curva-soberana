@@ -3698,7 +3698,8 @@
     "cambio_corto_pb": -106,
     "cambio_corto_txt": "−106 pb",
     "cambio_largo_pb": -34,
-    "cambio_largo_txt": "−34 pb"
+    "cambio_largo_txt": "−34 pb",
+    "excluidos": []
    },
    {
     "id": "cer",
@@ -3854,7 +3855,8 @@
     "cambio_corto_pb": 54,
     "cambio_corto_txt": "+54 pb",
     "cambio_largo_pb": -22,
-    "cambio_largo_txt": "−22 pb"
+    "cambio_largo_txt": "−22 pb",
+    "excluidos": []
    },
    {
     "id": "dolar_linked",
@@ -3932,7 +3934,8 @@
     "cambio_corto_pb": 175,
     "cambio_corto_txt": "+175 pb",
     "cambio_largo_pb": -2,
-    "cambio_largo_txt": "−2 pb"
+    "cambio_largo_txt": "−2 pb",
+    "excluidos": []
    }
   ]
  },
@@ -3992,19 +3995,6 @@
     "cambio_txt": "−7 pb",
     "precio_cambio_pct": 0.08,
     "precio_cambio_txt": "+0,1%"
-   },
-   {
-    "ticker": "AO27",
-    "grupo": "AO/AN (ley arg.)",
-    "md": 0.804,
-    "tir": 9.56,
-    "tir_txt": "9,56%",
-    "precio": 97.34,
-    "precio_txt": "US$ 97,34",
-    "cambio_pb": 31,
-    "cambio_txt": "+31 pb",
-    "precio_cambio_pct": -0.2,
-    "precio_cambio_txt": "−0,2%"
    },
    {
     "ticker": "AL29",
@@ -4458,5 +4448,320 @@
    }
   ],
   "nota": "Dólar oficial (A3500) que descuenta el mercado al comparar LECAP/BONCAP contra dólar linked del mismo plazo, contra el que surge del REM."
- }
+ },
+ "variables_en_revision": [],
+ "controles": [
+  {
+   "grupo": "Frescura",
+   "que": "Dólar oficial (A3500)",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Dólar oficial (A3500)",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.7 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Dólar MEP",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Dólar MEP",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.1 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Dólar contado con liqui",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Dólar contado con liqui",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.2 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Brecha CCL vs. oficial",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Brecha CCL vs. oficial",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.7 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Riesgo país (EMBI)",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Riesgo país (EMBI)",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (1.0 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Reservas brutas del BCRA",
+   "estado": "ok",
+   "detalle": "último dato 2026-11-30 (2 días hábiles de atraso, tope 3)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Reservas brutas del BCRA",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (5.3 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Caución a 1 día (TNA)",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Caución a 1 día (TNA)",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.2 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "TAMAR bancos privados (TNA)",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-01 (1 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "TAMAR bancos privados (TNA)",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (1.1 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "BADLAR bancos privados (TNA)",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-01 (1 días hábiles de atraso, tope 2)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "BADLAR bancos privados (TNA)",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (1.3 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Inflación del último mes (INDEC)",
+   "estado": "ok",
+   "detalle": "último dato 2026-10-31 (32 días de atraso, tope 75)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Inflación esperada 12 meses (REM)",
+   "estado": "ok",
+   "detalle": "último dato 2026-10-31 (32 días de atraso, tope 75)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Tesoro de EE.UU. a 10 años",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días de atraso, tope 9)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Tesoro de EE.UU. a 10 años",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.2 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Dólar global (DXY)",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días de atraso, tope 9)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Dólar global (DXY)",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.1 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Soja (Chicago)",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días de atraso, tope 9)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Soja (Chicago)",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.1 desvíos)"
+  },
+  {
+   "grupo": "Frescura",
+   "que": "Petróleo Brent",
+   "estado": "ok",
+   "detalle": "último dato 2026-12-02 (0 días de atraso, tope 9)"
+  },
+  {
+   "grupo": "Saltos",
+   "que": "Petróleo Brent",
+   "estado": "ok",
+   "detalle": "último cambio dentro de lo habitual (0.5 desvíos)"
+  },
+  {
+   "grupo": "Segunda fuente",
+   "que": "Dólar oficial (A3500)",
+   "estado": "ok",
+   "detalle": "nuestro 1,617.59 vs. argentinadatos 1,616.00 (+0.10%)"
+  },
+  {
+   "grupo": "Segunda fuente",
+   "que": "Dólar MEP",
+   "estado": "ok",
+   "detalle": "nuestro 1,659.96 vs. argentinadatos 1,653.50 (+0.39%)"
+  },
+  {
+   "grupo": "Segunda fuente",
+   "que": "Dólar contado con liqui",
+   "estado": "ok",
+   "detalle": "nuestro 1,750.48 vs. argentinadatos 1,742.90 (+0.43%)"
+  },
+  {
+   "grupo": "Coherencia",
+   "que": "Brecha = CCL / A3500 − 1",
+   "estado": "ok",
+   "detalle": "guardada 8.22% vs. recalculada 8.22%"
+  },
+  {
+   "grupo": "Coherencia",
+   "que": "CCL ≥ MEP",
+   "estado": "ok",
+   "detalle": "CCL 1,750.48 vs. MEP 1,659.96"
+  },
+  {
+   "grupo": "Coherencia",
+   "que": "MEP en rango del oficial",
+   "estado": "ok",
+   "detalle": "MEP/A3500 = 1.026"
+  },
+  {
+   "grupo": "Coherencia",
+   "que": "Riesgo país vs. spread propio (bonos GD)",
+   "estado": "ok",
+   "detalle": "EMBI 969 pb vs. propio 1017 pb"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Tasa fija (LECAP/BONCAP): bonos alineados con sus vecinos",
+   "estado": "ok",
+   "detalle": "9 bonos"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Tasa fija (LECAP/BONCAP): cambios semanales razonables",
+   "estado": "ok",
+   "detalle": "todos por debajo de 600 pb"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "CER (ajustan por inflación): bonos alineados con sus vecinos",
+   "estado": "ok",
+   "detalle": "16 bonos"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "CER (ajustan por inflación): cambios semanales razonables",
+   "estado": "ok",
+   "detalle": "todos por debajo de 600 pb"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Dólar linked: bonos alineados con sus vecinos",
+   "estado": "ok",
+   "detalle": "8 bonos"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Dólar linked: cambios semanales razonables",
+   "estado": "ok",
+   "detalle": "todos por debajo de 900 pb"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares AL/AE (ley arg.): bonos alineados con sus vecinos",
+   "estado": "ok",
+   "detalle": "5 bonos"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares AL/AE (ley arg.): cambios semanales razonables",
+   "estado": "ok",
+   "detalle": "todos por debajo de 500 pb"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares AO/AN (ley arg.): bonos alineados con sus vecinos",
+   "estado": "aviso",
+   "detalle": "4 bonos; fuera de curva (se excluyen): AO27"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares AO/AN (ley arg.): cambios semanales razonables",
+   "estado": "ok",
+   "detalle": "todos por debajo de 500 pb"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares BOPREAL (BCRA): bonos alineados con sus vecinos",
+   "estado": "ok",
+   "detalle": "6 bonos"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares BOPREAL (BCRA): cambios semanales razonables",
+   "estado": "ok",
+   "detalle": "todos por debajo de 500 pb"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares GD (ley NY): bonos alineados con sus vecinos",
+   "estado": "ok",
+   "detalle": "6 bonos"
+  },
+  {
+   "grupo": "Curvas",
+   "que": "Bonos en dólares GD (ley NY): cambios semanales razonables",
+   "estado": "ok",
+   "detalle": "todos por debajo de 500 pb"
+  },
+  {
+   "grupo": "Coherencia",
+   "que": "Dólar descontado crece con el plazo",
+   "estado": "ok",
+   "detalle": "sin saltos para atrás"
+  },
+  {
+   "grupo": "Coherencia",
+   "que": "Devaluación implícita en rango",
+   "estado": "ok",
+   "detalle": "entre −5% y 80%"
+  },
+  {
+   "grupo": "Coherencia",
+   "que": "Breakeven mensual en rango (0% a 10%)",
+   "estado": "ok",
+   "detalle": "todos en rango"
+  }
+ ]
 }
