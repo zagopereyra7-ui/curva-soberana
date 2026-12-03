@@ -13,12 +13,14 @@ $claude = "$env:APPDATA\npm\node_modules\@anthropic-ai\claude-code\bin\claude.ex
 function Anotar($t) { "$(Get-Date -Format HH:mm:ss) $t" | Out-File $log -Append -Encoding utf8 }
 
 Anotar "Inicio"
-git stash -q 2>$null; git pull -q 2>&1 | Out-File $log -Append -Encoding utf8
+git pull -q --ff-only --autostash 2>&1 | Out-File $log -Append -Encoding utf8
 python semanal.py hechos 2>&1 | Out-File $log -Append -Encoding utf8
+if ($LASTEXITCODE -ne 0) { Anotar "NO publicado: falló un control de datos"; exit 1 }
 $hechos = (Get-ChildItem "datos\semanal\hechos_*.json" | Sort-Object Name | Select-Object -Last 1)
 $fecha = $hechos.BaseName.Replace("hechos_", "")
 $informe = "datos\semanal\informe_$fecha.md"
-$prompt = (Get-Content "semanal_prompt.txt" -Raw -Encoding UTF8).Replace("{HECHOS}", $hechos.FullName).Replace("{INFORME}", (Join-Path $dir $informe))
+$fichas = Join-Path $dir "datos\semanalichas_$fecha.txt"
+$prompt = (Get-Content "semanal_prompt.txt" -Raw -Encoding UTF8).Replace("{HECHOS}", $fichas).Replace("{INFORME}", (Join-Path $dir $informe))
 
 for ($i = 1; $i -le 2; $i++) {
     Anotar "Redacción, intento $i"
@@ -26,8 +28,8 @@ for ($i = 1; $i -le 2; $i++) {
     python semanal.py verificar $fecha 2>&1 | Out-File $log -Append -Encoding utf8
     if ($LASTEXITCODE -eq 0) { break }
     $fallas = Get-Content "datos\semanal\verificacion_$fecha.json" -Raw -Encoding UTF8
-    $prompt = "El informe $((Join-Path $dir $informe)) tiene números que NO están en el archivo de datos $($hechos.FullName). " +
-              "Corregí SOLO esas frases usando números copiados tal cual de los campos _txt del archivo (o sacá el número). " +
+    $prompt = "El informe $((Join-Path $dir $informe)) no pasó la verificación. La lista de datos es $fichas. " +
+              "Corregí SOLO las oraciones con fallas: todo número va como referencia {…} de la lista y la oración tiene que nombrar el dato (ver el detalle de cada falla). " +
               "No toques nada más. Fallas:`n$fallas"
 }
 python semanal.py pagina $fecha 2>&1 | Out-File $log -Append -Encoding utf8

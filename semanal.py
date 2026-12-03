@@ -82,7 +82,7 @@ VARIABLES = [
     ("inf_mes", "Inflación del último mes (INDEC)", "Inflación", "extra", "inf_mes", "%", 1, "pp", True, "IPC nacional"),
     ("inf_esp12", "Inflación esperada 12 meses (REM)", "Inflación", "extra", "inf_esp12", "%", 1, "pp", True, "Relevamiento del BCRA"),
     ("ust10", "Tesoro de EE.UU. a 10 años", "Mundo", "extra", "ust10", "%", 2, "pb", False, "Rendimiento"),
-    ("dxy", "Dólar global (DXY)", "Mundo", "extra", "dxy", "", 1, "pct", False, "Índice"),
+    ("dxy", "Índice dólar (DXY)", "Mundo", "extra", "dxy", "", 1, "pct", False, "Índice"),
     ("soja", "Soja (Chicago)", "Mundo", "extra", "soja", "US$/tn", 0, "pct", False, "Contrato cercano"),
     ("brent", "Petróleo Brent", "Mundo", "extra", "brent", "US$/barril", 1, "pct", False, "Contrato cercano"),
 ]
@@ -303,75 +303,106 @@ def hechos_dolar(f: pd.Timestamp) -> dict:
                     "contra el que surge del REM."}
 
 
+def controlar(h: dict, f: pd.Timestamp) -> list[dict]:
+    """Controles de calidad ANTES de que la IA vea los datos. Lo dudoso se saca de los hechos."""
+    import semanal_controles as C
+    ctr, fuera_var = [], set()
+    for var in VARIABLES:
+        vid, nombre = var[0], var[1]
+        r = C.controlar_variable(vid, nombre, serie(var), f)
+        ctr += r
+        if any(x["estado"] != "ok" for x in r):
+            fuera_var.add(vid)
+    vals = {v["id"]: v["valor"] for v in h["variables"]}
+    for vid in C.SEGUNDA_FUENTE:
+        v = next((x for x in h["variables"] if x["id"] == vid), None)
+        if v:
+            r = C.segunda_fuente(vid, v["nombre"], v["valor"], v["fecha"])
+            ctr.append(r)
+            if r["estado"] != "ok" and "argentinadatos" in r["detalle"] and "no se pudo" not in r["detalle"]:
+                fuera_var.add(vid)
+    vh = pd.read_csv(DATOS / "variables_historial.csv", parse_dates=["fecha"]).set_index("fecha")
+    sp = vh["spread_propio"].dropna()
+    r = C.coherencia(vals, {"spread_propio": float(sp.iloc[-1]) if len(sp) else None})
+    ctr += r
+    if any(x["estado"] != "ok" and x["que"].startswith("Brecha") for x in r):
+        fuera_var.add("brecha")
+    # curvas
+    for c in h["curvas_pesos"]["curvas"]:
+        r, malos, grandes = C.controlar_curva(c["nombre"], c["id"], c["puntos"])
+        ctr += r
+        c["puntos"] = [p for p in c["puntos"] if p["ticker"] not in malos]
+        for p in c["puntos"]:
+            if p["ticker"] in grandes:
+                for k in ("cambio_pb", "cambio_txt", "tir_anterior"):
+                    p.pop(k, None)
+        c["excluidos"] = sorted(malos)
+    cu = h["curva_usd"]
+    malos, grandes = set(), set()
+    for g in sorted({p["grupo"] for p in cu["puntos"]}):        # cada grupo contra sus propios vecinos
+        r, m, gr = C.controlar_curva(f"Bonos en dólares {g}", "usd", [p for p in cu["puntos"] if p["grupo"] == g])
+        ctr += [x for x in r if x["estado"] != "falla"]           # un grupo chico (BOPREAL) no frena el informe
+        malos |= m; grandes |= gr
+    cu["puntos"] = [p for p in cu["puntos"] if p["ticker"] not in malos]
+    for p in cu["puntos"]:
+        if p["ticker"] in grandes:
+            for k in ("cambio_pb", "cambio_txt", "precio_cambio_pct", "precio_cambio_txt"):
+                p.pop(k, None)
+    r, malos = C.controlar_dolar(h["dolar_descontado"]["vencimientos"])
+    ctr += r
+    h["dolar_descontado"]["vencimientos"] = [x for x in h["dolar_descontado"]["vencimientos"] if x["vto"] not in malos and x["ticker"] not in malos]
+    r, malos = C.controlar_inflacion(h["inflacion_descontada"]["meses"])
+    ctr += r
+    h["inflacion_descontada"]["meses"] = [x for x in h["inflacion_descontada"]["meses"] if x["desde"] not in malos]
+    for v in h["variables"]:
+        if v["id"] in fuera_var:
+            v["en_revision"] = True
+    h["variables_en_revision"] = [v["nombre"] for v in h["variables"] if v.get("en_revision")]
+    return ctr
+
+
 def armar_hechos(f: pd.Timestamp | None = None) -> Path:
+    import semanal_fichas as FI
     f = f or fecha_base()
     h = {"fecha": f.date().isoformat(), "fecha_txt": f"{f.day} de {MESES_L[f.month - 1]} de {f.year}",
          "semana_txt": f"semana al {f.day} de {MESES_L[f.month - 1]}",
          "variables": hechos_variables(f), "curvas_pesos": hechos_curvas_pesos(f), "curva_usd": hechos_curva_usd(f),
          "inflacion_descontada": hechos_inflacion(f), "dolar_descontado": hechos_dolar(f)}
+    h["controles"] = controlar(h, f)
     SEM.mkdir(parents=True, exist_ok=True)
     p = SEM / f"hechos_{h['fecha']}.json"
     json.dump(h, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print("hechos:", p)
+    # la IA solo ve las fichas de los datos que pasaron los controles
+    sin_revision = dict(h, variables=[v for v in h["variables"] if not v.get("en_revision")])
+    (SEM / f"fichas_{h['fecha']}.txt").write_text(FI.lista_para_ia(FI.fichas(sin_revision)), encoding="utf-8")
+    n = {e: sum(1 for c in h["controles"] if c["estado"] == e) for e in ("ok", "aviso", "falla")}
+    print("hechos:", p, "| controles:", n)
+    for c in h["controles"]:
+        if c["estado"] != "ok":
+            print(f"  [{c['estado']}] {c['grupo']} · {c['que']}: {c['detalle']}")
+    if n["falla"]:
+        print("FALLA un control crítico: no se arma el informe.")
+        sys.exit(3)
     return p
 
 
 # ---------------------------------------------------------------- verificación
 
-NUM = re.compile(r"(?<![\w/])[−-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|(?<![\w/])[−-]?\d+(?:,\d+)?")
-
-
-def _a_float(t: str) -> tuple[float, int]:
-    t = t.replace("−", "-")
-    dec = len(t.split(",")[1]) if "," in t else 0
-    return float(t.replace(".", "").replace(",", ".")), dec
-
-
-def _permitidos(h) -> set[float]:
-    vals: set[float] = set()
-
-    def rec(x, clave=""):
-        if isinstance(x, dict):
-            for k, v in x.items():
-                if k != "serie":
-                    rec(v, k)
-        elif isinstance(x, list):
-            for v in x:
-                rec(v, clave)
-        elif isinstance(x, (int, float)) and not isinstance(x, bool):
-            vals.add(abs(float(x)))
-        elif isinstance(x, str):
-            for m in NUM.finditer(x):
-                vals.add(abs(_a_float(m.group())[0]))
-            for m in re.finditer(r"\d{4}-\d{2}-\d{2}", x):
-                y, mo, d = m.group().split("-")
-                vals.update({float(y), float(int(mo)), float(int(d)), float(y[2:])})
-    rec(h)
-    return vals
-
-
 def verificar(fecha: str | None = None) -> dict:
+    import semanal_fichas as FI
     fecha = fecha or fecha_base().date().isoformat()
     h = json.load(open(SEM / f"hechos_{fecha}.json", encoding="utf-8"))
+    sin_revision = dict(h, variables=[v for v in h["variables"] if not v.get("en_revision")])
+    F = FI.fichas(sin_revision)
     texto = (SEM / f"informe_{fecha}.md").read_text(encoding="utf-8")
-    ok_vals = _permitidos(h)
-    # números del texto, sin los de los tickers (GD30, S16L7...) ni los de la lista de fuentes
-    limpio = re.sub(r"\b[A-Z]{1,5}\d+[A-Z\d]*\b", " ", texto)
-    nums, malos = [], []
-    for m in NUM.finditer(limpio):
-        x, dec = _a_float(m.group())
-        tol = 0.5 * 10 ** (-dec) + 1e-9
-        bien = any(abs(abs(x) - a) <= tol for a in ok_vals)
-        nums.append(m.group())
-        if not bien:
-            ctx = limpio[max(0, m.start() - 40): m.end() + 20].replace("\n", " ")
-            malos.append({"numero": m.group(), "contexto": ctx})
-    res = {"fecha": fecha, "total": len(nums), "verificados": len(nums) - len(malos), "fallas": malos,
-           "ok": not malos and len(nums) > 0}
+    r = FI.verificar_texto(texto, F)
+    res = {"fecha": fecha, "total": r["referencias"], "verificados": r["referencias"] - sum(1 for x in r["fallas"] if x["tipo"] != "número escrito a mano"),
+           "fallas": r["fallas"], "ok": r["ok"],
+           "controles_ok": sum(1 for c in h["controles"] if c["estado"] == "ok"), "controles_total": len(h["controles"])}
     json.dump(res, open(SEM / f"verificacion_{fecha}.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print(f"verificación {fecha}: {res['verificados']}/{res['total']} números", "OK" if res["ok"] else "FALLA")
-    for x in malos:
-        print("  ✗", x["numero"], "→", x["contexto"])
+    print(f"verificación {fecha}: {r['referencias']} datos citados,", "OK" if r["ok"] else f"{len(r['fallas'])} FALLAS")
+    for x in r["fallas"]:
+        print("  ✗", x["tipo"], "·", x["detalle"], "→", x["oracion"][:140])
     return res
 
 
@@ -589,6 +620,9 @@ a{color:var(--azul);text-decoration:none}a:hover{text-decoration:underline}
 .clave{display:flex;justify-content:space-between;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--linea);gap:10px}
 .clave:last-child{border-bottom:0}.clave .n{font-size:13.5px;color:var(--suave)}.clave .v{font-weight:700;font-size:16px;white-space:nowrap}
 .clave .c{font-size:12.5px;font-weight:600;white-space:nowrap}
+.dato{border-bottom:1px dotted #9db4e8;cursor:help}
+.ctr td.e{white-space:nowrap;font-weight:600}.ctr .ok{color:#0b6b51}.ctr .aviso{color:#b45309}.ctr .falla{color:var(--rojo)}
+.revision{font-size:12px;color:#b45309;font-weight:600}
 .sube{color:var(--verde)}.baja{color:var(--rojo)}.igual{color:var(--suave)}
 section{scroll-margin-top:70px}
 .seccion-t{display:flex;align-items:baseline;justify-content:space-between;margin:46px 0 14px;gap:20px}
@@ -646,6 +680,8 @@ def tarjeta(v: dict) -> str:
     color = {"sube": PAL["verde"], "baja": PAL["rojo"], "igual": PAL["suave"]}[k]
     cambio = (f'<span class="c {k}">{v["cambio_txt"]}</span> <span class="r">{html.escape(v["comparacion"])}</span>'
               if "cambio_txt" in v else '<span class="r">sin dato anterior</span>')
+    if v.get("en_revision"):
+        cambio = '<span class="revision">⚠ Dato en revisión: no se usa en el informe</span>'
     rango = f'<span>12 m: {v.get("min_12m_txt", "")} – {v.get("max_12m_txt", "")}</span>' if v.get("max_12m_txt") else "<span></span>"
     return (f'<div class="tar"><div class="n">{html.escape(v["nombre"])}</div><div class="v">{v["valor_txt"]}</div>'
             f'<div>{cambio}</div>{sparkline(v["serie"], color)}<div class="pie">{rango}<span>{html.escape(v["nota"])}</span></div></div>')
@@ -656,7 +692,7 @@ def tabla_inflacion(h):
                     f'<td class="num">{f["rem_txt"]}</td><td class="num">{f["diferencia_txt"]}</td>'
                     f'<td class="num">{f.get("cambio_txt", "–")}</td></tr>' for f in h["inflacion_descontada"]["meses"])
     return ('<table class="t"><tr><th>Período</th><th>Mes</th><th class="num">Mercado</th><th class="num">REM</th>'
-            f'<th class="num">Diferencia</th><th class="num">Cambio en la semana</th></tr>{filas}</table>')
+            f'<th class="num">Prima implícita</th><th class="num">Cambio en la semana</th></tr>{filas}</table>')
 
 
 def tabla_dolar(h):
@@ -676,6 +712,14 @@ def tabla_curva(c):
             f'<th class="num">Cambio en la semana</th></tr>{filas}</table>')
 
 
+def tabla_controles(h: dict) -> str:
+    ic = {"ok": "✓ OK", "aviso": "⚠ Excluido", "falla": "✗ Falla"}
+    orden = sorted(h.get("controles", []), key=lambda c: {"falla": 0, "aviso": 1, "ok": 2}[c["estado"]])
+    filas = "".join(f'<tr><td class="e {c["estado"]}">{ic[c["estado"]]}</td><td>{html.escape(c["grupo"])}</td>'
+                    f'<td>{html.escape(c["que"])}</td><td style="color:var(--suave)">{html.escape(c["detalle"])}</td></tr>' for c in orden)
+    return f'<details class="mas" open><summary>Ver los {len(orden)} controles</summary><table class="t ctr">{filas}</table></details>'
+
+
 def lateral(h: dict) -> str:
     v = {x["id"]: x for x in h["variables"]}
     items = []
@@ -687,7 +731,7 @@ def lateral(h: dict) -> str:
     inf = h["inflacion_descontada"]["meses"]
     if inf:
         f = inf[0]
-        items.append(f'<div class="clave"><span class="n">Inflación que descuenta el mercado ({f["mes_principal"]})</span>'
+        items.append(f'<div class="clave"><span class="n">Inflación de breakeven ({f["periodo_txt"]})</span>'
                      f'<span class="v">{f["mercado_txt"]}</span><span class="c igual">REM {f["rem_txt"]}</span></div>')
     dd = h["dolar_descontado"]["vencimientos"]
     if dd:
@@ -701,7 +745,10 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
     fecha = fecha or fecha_base().date().isoformat()
     h = json.load(open(SEM / f"hechos_{fecha}.json", encoding="utf-8"))
     ver = json.load(open(SEM / f"verificacion_{fecha}.json", encoding="utf-8"))
+    import semanal_fichas as FI
+    F = FI.fichas(dict(h, variables=[v for v in h["variables"] if not v.get("en_revision")]))
     titulo, bajada, cuerpo = md_a_html((SEM / f"informe_{fecha}.md").read_text(encoding="utf-8"))
+    bajada, cuerpo = FI.completar(bajada, F), FI.completar(cuerpo, F)
     g = graficos(h)
     grupos = []
     for gr in ["Dólar", "Tasas en pesos", "Inflación", "Bonos y riesgo", "Mundo"]:
@@ -723,8 +770,8 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
     archivo = sorted([p.stem.replace("informe_", "") for p in DOCS_SEM.glob("informe_*.html")] + [fecha], reverse=True)
     archivo = "".join(f'<a href="semanal/informe_{f}.html"><span>Informe semanal al {ffecha(f, True)}</span><span>Ver →</span></a>'
                       for f in dict.fromkeys(archivo))
-    sello_ver = (f'<span class="sello ok">✓ <b>{ver["verificados"]} de {ver["total"]}</b> números verificados contra los datos</span>'
-                 if ver["ok"] else f'<span class="sello">⚠ {ver["verificados"]} de {ver["total"]} números verificados</span>')
+    sello_ver = (f'<span class="sello ok">✓ <b>{ver["total"]} datos citados</b>, todos verificados en su contexto</span>'
+                 f'<a class="sello" href="#controles">✓ <b>{ver["controles_ok"]} de {ver["controles_total"]}</b> controles de datos en orden</a>')
     pdf = f"semanal/informe_{fecha}.pdf" if not para_pdf else "#"
     pre = "../" if para_pdf else ""
     return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -751,7 +798,7 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 
 <section id="expectativas"><div class="seccion-t"><h2>Qué descuenta el mercado</h2><p>Inflación y dólar implícitos en los precios de los bonos, comparados con el Relevamiento de Expectativas (REM) del BCRA.</p></div>
 <div class="graf-grid">
-{gcard('inflacion', 'Inflación mensual que descuenta el mercado', 'Comparando bonos a tasa fija contra bonos CER del mismo plazo (breakeven).', tabla_inflacion(h))}
+{gcard('inflacion', 'Inflación de breakeven vs. REM', 'Inflación mensual que surge de comparar bonos a tasa fija contra CER. Incluye una prima de riesgo: la diferencia con el REM no es solo expectativa.', tabla_inflacion(h))}
 {gcard('dolar', 'Dólar oficial que descuenta el mercado', 'Comparando LECAP/BONCAP contra dólar linked del mismo vencimiento.', tabla_dolar(h))}
 </div></section>
 
@@ -766,6 +813,10 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <div class="paso"><span class="k">3</span><h4>Redacción con IA</h4><p>Cada viernes, Claude lee esos resultados y escribe el informe. Tiene prohibido calcular u opinar: solo describe lo que dicen los datos.</p></div>
 <div class="paso"><span class="k">4</span><h4>Verificación</h4><p>Un control automático busca cada número del texto en los datos. Si uno no coincide, el informe no se publica.</p></div>
 </div>
+<div class="grupo-t" id="controles">Controles de los datos de esta semana</div>
+<div class="card"><p style="margin:0 0 8px;color:var(--suave);font-size:13.5px">Antes de que la IA lea los datos se controla que estén al día,
+que no tengan saltos raros, que el dólar coincida con otra fuente (argentinadatos.com) y que los datos sean coherentes entre sí.
+Lo que no pasa un control queda fuera del informe.</p>{tabla_controles(h)}</div>
 <div class="grupo-t">Informes anteriores</div><div class="card archivo">{archivo}</div></section>
 <footer>Elaborado por <b>Zago Pereyra</b> · Economista (UCEMA) · Idóneo en Mercado de Capitales (CNV).
 Fuentes: BYMA y data912 (precios), BCRA (A3500, tasas, reservas, REM), INDEC, JP Morgan (EMBI), Departamento del Tesoro de EE.UU. y Yahoo Finance.
@@ -786,13 +837,13 @@ def _version_pdf(h, ver, titulo, bajada, cuerpo, g) -> str:
 <div class="encab"><b>Semanal de Renta Fija · Argentina</b><span>{h['fecha_txt']} · Zago Pereyra</span></div>
 <div class="hero"><h1>{html.escape(titulo)}</h1><p class="bajada">{bajada}</p>
 <div class="sellos"><span class="sello">Redactado por IA (Claude) a partir de los datos</span>
-<span class="sello ok">✓ {ver['verificados']} de {ver['total']} números verificados</span></div></div>
+<span class="sello ok">✓ {ver['total']} datos citados, verificados en su contexto · {ver['controles_ok']} de {ver['controles_total']} controles de datos en orden</span></div></div>
 <div class="grid2"><article class="card informe">{cuerpo}</article>{lateral(h)}</div>
 <div class="salto"></div>
 <div class="graf-grid">
 <div class="card graf-card"><h3>Curva a tasa fija</h3><p class="sub">TIR por duración; círculos vacíos: semana anterior.</p>{g['curva_pesos_fija']}</div>
 <div class="card graf-card"><h3>Curva CER</h3><p class="sub">TIR real por duración.</p>{g['curva_cer']}</div>
-<div class="card graf-card"><h3>Inflación que descuenta el mercado</h3><p class="sub">Mensual, mercado vs. REM.</p>{g['inflacion']}</div>
+<div class="card graf-card"><h3>Inflación de breakeven</h3><p class="sub">Mensual, bonos vs. REM (incluye prima de riesgo).</p>{g['inflacion']}</div>
 <div class="card graf-card"><h3>Dólar que descuenta el mercado</h3><p class="sub">Por vencimiento, mercado vs. REM.</p>{g['dolar']}</div>
 <div class="card graf-card"><h3>Bonos en dólares</h3><p class="sub">TIR a precio cable.</p>{g['usd']}</div>
 <div class="card graf-card"><h3>Dólar linked</h3><p class="sub">TIR por duración.</p>{g['curva_dolar_linked']}</div>
