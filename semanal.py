@@ -182,7 +182,13 @@ def hechos_variables(f: pd.Timestamp) -> list[dict]:
             fe0, v0 = (prev.index[-1], float(prev.iloc[-1])) if len(prev) else (None, None)
             ref = f"{MESES_L[fe.month - 1]} vs. {MESES_L[fe0.month - 1]}" if fe0 is not None else ""
         else:
-            fe0, v0 = valor_en(s, fe - pd.Timedelta(days=7))
+            # el dato más cercano a exactamente una semana antes (si empata, el más viejo)
+            cand = s[(s.index <= fe - pd.Timedelta(days=7 - TOLERANCIA_DIAS)) & (s.index >= fe - pd.Timedelta(days=7 + TOLERANCIA_DIAS))]
+            if len(cand):
+                fe0 = min(cand.index, key=lambda d: (abs((fe - d).days - 7), d))
+                v0 = float(cand[fe0])
+            else:
+                fe0, v0 = None, None
             # misma ventana para todas: si el dato de hace una semana es demasiado viejo, no se compara
             tol = TOLERANCIA_DIAS
             if fe0 is not None and (fe - fe0).days > 7 + tol:   # sin dato cercano a una semana antes: no se compara
@@ -680,7 +686,7 @@ a{color:var(--azul);text-decoration:none}a:hover{text-decoration:underline}
 .ctr td.e{white-space:nowrap;font-weight:600}.ctr .ok{color:#0b6b51}.ctr .aviso{color:#b45309}.ctr .falla{color:var(--rojo)}
 .pico{font-size:11.5px;color:var(--suave);margin-top:3px}.marca12{color:var(--azul);font-weight:600}
 .revision{font-size:12px;color:#b45309;font-weight:600}
-.sube{color:var(--verde)}.baja{color:var(--rojo)}.igual{color:var(--suave)}
+.sube,.baja{color:var(--azul)}.igual{color:var(--suave)}.sube::before{content:'▲ ';font-size:.8em}.baja::before{content:'▼ ';font-size:.8em}
 section{scroll-margin-top:70px}
 .seccion-t{display:flex;align-items:baseline;justify-content:space-between;margin:46px 0 14px;gap:20px}
 .seccion-t h2{font-size:24px;letter-spacing:-.02em;margin:0}.seccion-t p{margin:0;color:var(--suave);font-size:14px;max-width:560px;text-align:right}
@@ -721,7 +727,7 @@ def _clase(c: float | None, mejor_si_baja: bool = False) -> str:
     return "sube" if c > 0 else "baja"
 
 
-MEJOR_SI_BAJA = {"embi", "brecha"}   # en estas, que baje es una buena noticia: verde
+MEJOR_SI_BAJA: set[str] = set()   # colores neutros (pedido del usuario): no se juzga si subir es bueno o malo
 
 
 def _clase_var(v: dict) -> str:
@@ -734,7 +740,7 @@ def _clase_var(v: dict) -> str:
 def tarjeta(v: dict) -> str:
     c = v.get("cambio")
     k = _clase_var(v)
-    color = {"sube": PAL["verde"], "baja": PAL["rojo"], "igual": PAL["suave"]}[k]
+    color = PAL["azul"]
     cambio = (f'<span class="c {k}">{v["cambio_txt"]}</span> <span class="r">{html.escape(v["comparacion"])}</span>'
               if "cambio_txt" in v else '<span class="r">sin dato anterior</span>')
     if v.get("en_revision"):

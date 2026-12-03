@@ -26,6 +26,7 @@ Un control automático revisa cada oración y el informe NO se publica si:
 2. Fechas: para las comparaciones usá las referencias {…comparacion}. No escribas días de la semana.
 3. Describí, no opines ni recomiendes: nada de "conviene", "oportunidad", "creemos", "esperamos". Podés usar lecturas técnicas ("la curva se empinó", "el tramo corto subió más que el largo").
 4. Breakeven y dólar descontado: NO digas "el mercado espera más inflación (o devaluación) que el REM". La diferencia incluye una prima de riesgo. Decí "el breakeven supera al REM" o "la prima implícita es de {be.xxx.prima}".
+4b. Los cambios traen su signo ({embi.cambio} = −98 pb). Con un verbo de dirección usá la versión SIN signo, que termina en _abs: "el riesgo país bajó {embi.cambio_abs}" (= bajó 98 pb). Nunca "bajó {embi.cambio}" (quedaría "bajó −98 pb"). El verbo tiene que coincidir con el signo: el control frena "subió" si el dato bajó.
 5. Tono: research de banco argentino, claro y sobrio, español rioplatense formal. Oraciones cortas y una idea por oración. Sin emojis ni signos de exclamación ni adjetivos grandilocuentes.
 6. Largo total: entre 400 y 600 palabras.
 

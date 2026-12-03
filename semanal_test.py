@@ -29,6 +29,10 @@ PRUEBAS = [  # (texto, ¿tiene que pasar?, qué prueba)
     ("El riesgo país cerró en {embi.valor}, el pico de la semana.", F["embi.valor"]["txt"] == F.get("embi.pico_sem", {}).get("txt"), "pico de la semana falso"),
     ("El pico del riesgo país fue {embi.pico_sem} el {embi.pico_sem_fecha}.", True, "pico citado con su fecha"),
     ("El riesgo país cerró en {embi.valor}, lejos de su máximo de 12 meses de {embi.max12}.", True, "cita el máximo, no lo afirma"),
+    ("El riesgo país cayó {embi.cambio}.", False, "doble signo («cayó −98 pb»)"),
+    ("El riesgo país tuvo un cambio de {embi.cambio}.", True, "cambio sin doble signo"),
+    ("El riesgo país bajó {embi.cambio_abs}.", True, "verbo correcto con dato sin signo"),
+    ("El riesgo país subió {embi.cambio_abs}.", False, "verbo en la dirección equivocada"),
     ("La brecha quedó en {brecha.valor} y el riesgo país en 1.000 pb.", False, "un número a mano entre datos buenos"),
 ]
 mal = 0

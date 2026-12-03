@@ -119,6 +119,11 @@ def fichas(h: dict) -> dict[str, dict]:
         add(f"{k}.deval", f["devaluacion_txt"], f"Devaluación implícita al {f['vto_txt']}", al, [vto])
         add(f"{k}.prima", f["diferencia_rem_txt"], f"Dólar descontado vs. REM al {f['vto_txt']}", al, [vto])
         add(f"{k}.cambio", f.get("cambio_txt"), f"Cambio en la semana del dólar descontado al {f['vto_txt']}", al, [vto])
+    # versión sin signo de cada cambio, para escribir "bajó {embi.cambio_abs}" -> "bajó 98 pb"
+    for i, d in list(F.items()):
+        if d["txt"][:1] in "+−" and not i.endswith(("_fecha", ".comparacion")):
+            F[i + "_abs"] = {**d, "txt": d["txt"][1:].lstrip(), "signo": -1 if d["txt"][0] == "−" else 1,
+                             "que": d["que"] + " — SIN SIGNO: usar con un verbo que diga la dirección (subió/bajó)"}
     return F
 
 
@@ -193,7 +198,22 @@ def verificar_texto(texto: str, F: dict) -> dict:
                 fallas.append({"tipo": "fuera de contexto", "oracion": o.strip(),
                                "detalle": f"{{{r}}} es «{d['que']}»: la oración tiene que " + " y ".join(falta)})
         fallas += _afirmaciones(o, refs, F)
+        for m in DOBLE_SIGNO.finditer(o):
+            r = m.group(2)
+            if r in F and "signo" in F[r]:
+                sube = not BAJA.fullmatch(m.group(1).lower())
+                if (F[r]["signo"] > 0) != sube:
+                    fallas.append({"tipo": "dirección equivocada", "oracion": o.strip(),
+                                   "detalle": f"«{m.group(1)}» pero el dato {'subió' if F[r]['signo'] > 0 else 'bajó'} ({F[r]['txt']} con signo {'+' if F[r]['signo'] > 0 else '−'})"})
+            elif r in F and F[r]["txt"][:1] in "+−-":
+                fallas.append({"tipo": "doble signo", "oracion": o.strip(),
+                               "detalle": f"«{m.group(1)} {{{r}}}» queda «{m.group(1)} {F[r]['txt']}»: usá {{{r}_abs}} (sin signo) o «tuvo un cambio de»"})
     return {"referencias": usadas, "fallas": fallas, "ok": usadas > 0 and not fallas}
+
+
+VERBOS = r"(?:cay[óo]|baj[óo]|subi[óo]|descendi[óo]|retrocedi[óo]|perdi[óo]|gan[óo]|aument[óo]|avanz[óo]|comprimi[óo]|se redujo|se ampli[óo]|cedi[óo]|repunt[óo]|trep[óo]|se elev[óo])"
+BAJA = re.compile(r"cay[óo]|baj[óo]|descendi[óo]|retrocedi[óo]|perdi[óo]|comprimi[óo]|se redujo|cedi[óo]")
+DOBLE_SIGNO = re.compile(r"\b(" + VERBOS + r")(?:\s+(?:un|en|a|hasta))?\s+\{([A-Za-z0-9_\-.]+)\}", re.IGNORECASE)
 
 
 # "máximo de 12 meses", "pico de la semana"...: el dato al que se refiere tiene que ser ese máximo o ese pico

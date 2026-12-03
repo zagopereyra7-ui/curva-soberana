@@ -1786,12 +1786,12 @@
    "fecha": "2026-11-30",
    "valor": 47434.0,
    "valor_txt": "US$ 47.434 M",
-   "comparacion": "30/11 vs. 20/11",
+   "comparacion": "30/11 vs. 24/11",
    "mensual": false,
-   "valor_anterior": 49367.0,
-   "valor_anterior_txt": "US$ 49.367 M",
-   "cambio": -1933,
-   "cambio_txt": "−US$ 1.933 M",
+   "valor_anterior": 48819.0,
+   "valor_anterior_txt": "US$ 48.819 M",
+   "cambio": -1385,
+   "cambio_txt": "−US$ 1.385 M",
    "serie": [
     [
      "2026-08-05",
@@ -2112,8 +2112,8 @@
    "min_12m_fecha": "30/12/2025",
    "es_max_12m": false,
    "es_min_12m": false,
-   "max_sem_txt": "US$ 48.819 M",
-   "max_sem_fecha": "24/11",
+   "max_sem_txt": "US$ 48.748 M",
+   "max_sem_fecha": "25/11",
    "min_sem_txt": "US$ 47.434 M",
    "min_sem_fecha": "30/11"
   },
