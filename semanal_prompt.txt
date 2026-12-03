@@ -17,7 +17,7 @@ Un control automático revisa cada oración y el informe NO se publica si:
   · {T15E7.tir} va en una oración que nombre "T15E7";
   · {GD.cambio} va en una oración que nombre "GD" (o "ley NY");
   · si en una oración hay varios bonos, cada dato va pegado a su bono, con el ticker ANTES del dato: "la T15E7, con {T15E7.tem}, y la S16L7, con {S16L7.tem}" (no "pasa de {T15E7.tem} en la T15E7 a...");
-  · los datos de breakeven ({be.xxx.mercado}, {be.xxx.rem}, {be.xxx.prima}...) van en una oración que diga "inflación", "breakeven" o "REM" Y que incluya la referencia del período ({be.xxx.periodo});
+  · los datos de breakeven ({be.xxx.mercado}, {be.xxx.rem}, {be.xxx.prima}...) van en una oración que diga "inflación", "breakeven" o "REM" Y que incluya la referencia del mes de inflación ({be.xxx.mes}, por ejemplo "la inflación de {be.nov26.mes}"). Hablá del mes de inflación, no de las fechas de los bonos: los CER ajustan con dos meses de rezago y la ventana de diciembre-enero mide la inflación de noviembre;
   · los del dólar descontado ({dd.XXX.tc}, {dd.XXX.deval}...) van en una oración que diga "dólar", "devaluación" o "REM" Y que incluya la referencia del vencimiento ({dd.XXX.vto}).
 
 ## Reglas de contenido

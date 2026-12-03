@@ -21,6 +21,8 @@ PRUEBAS = [  # (texto, ¿tiene que pasar?, qué prueba)
     ("La T15E7 rinde {T15E7.tir} y la T30A7 rinde {T30A7.tir}.", True, "dos bonos bien"),
     (f"El breakeven es {{{be}.mercado}}.", False, "breakeven sin período"),
     (f"Para {{{be}.periodo}} el breakeven fue {{{be2}.mercado}}.", False, "breakeven de otro período"),
+    (f"Para la inflación de {{{be}.mes}} el breakeven es {{{be}.mercado}}.", True, "breakeven por mes de inflación"),
+    (f"Para la inflación de {{{be}.mes}} el breakeven es {{{be2}.mercado}}.", False, "breakeven de otro mes"),
     (f"Para {{{be}.periodo}} el breakeven fue {{{be}.mercado}}.", True, "breakeven bien"),
     ("La T15E7 rinde una TEM de {T15E7.tem} y la S16L7, una TEM de {S16L7.tem}.", True, "dos bonos, dato después del nombre"),
     ("La TEM pasa de {T15E7.tem} en la T15E7 a {S16L7.tem} en la S16L7.", False, "dato antes del nombre del bono (ambiguo)"),
@@ -33,6 +35,7 @@ PRUEBAS = [  # (texto, ¿tiene que pasar?, qué prueba)
     ("El riesgo país tuvo un cambio de {embi.cambio}.", True, "cambio sin doble signo"),
     ("El riesgo país bajó {embi.cambio_abs}.", True, "verbo correcto con dato sin signo"),
     ("El riesgo país subió {embi.cambio_abs}.", False, "verbo en la dirección equivocada"),
+    ("La TZXD6 fue la excepción: subió {TZXD6.cambio_abs}, hasta {TZXD6.tir}.", F.get("TZXD6.cambio_abs", {}).get("signo", 1) > 0, "dos puntos no cortan la oración"),
     ("La brecha quedó en {brecha.valor} y el riesgo país en 1.000 pb.", False, "un número a mano entre datos buenos"),
 ]
 mal = 0

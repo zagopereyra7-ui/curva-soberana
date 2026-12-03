@@ -98,15 +98,17 @@ def fichas(h: dict) -> dict[str, dict]:
     add("be.comparacion", inf.get("comparacion"), "Breakeven: fechas que se comparan", [])
     for f in inf["meses"]:
         k = "be." + f["mes_principal"].replace("-", "")
-        per = f"{k}.periodo"
-        add(per, f["periodo_txt"], f"Breakeven: período {f['periodo_txt']}", [])
+        per, mes = f"{k}.periodo", f"{k}.mes"
+        add(per, f["periodo_txt"], f"Ventana de los bonos que miden la inflación de {f['mes_inflacion_txt']}", [])
+        add(mes, f["mes_inflacion_txt"], "Mes de inflación que mide esta ventana (los CER ajustan con dos meses de rezago)", [])
         al = ["inflación", "breakeven", "rem", "prima"]
-        # contexto: tiene que hablar de inflación Y nombrar el período (con su referencia)
-        add(f"{k}.mercado", f["mercado_txt"], f"Breakeven mensual {f['periodo_txt']}", al, [per])
-        add(f"{k}.rem", f["rem_txt"], f"REM para {f['periodo_txt']}", al, [per])
-        add(f"{k}.prima", f["diferencia_txt"], f"Breakeven − REM (prima implícita) {f['periodo_txt']}", al, [per])
-        add(f"{k}.cambio", f.get("cambio_txt"), f"Cambio del breakeven {f['periodo_txt']} en la semana", al, [per])
-        add(f"{k}.banda", f.get("banda_txt"), f"Banda del breakeven {f['periodo_txt']}", al, [per])
+        # contexto: tiene que hablar de inflación Y nombrar el mes (o la ventana) con su referencia
+        q = f["mes_inflacion_txt"]
+        add(f"{k}.mercado", f["mercado_txt"], f"Breakeven: inflación de {q}", al, [mes])
+        add(f"{k}.rem", f["rem_txt"], f"REM: inflación de {q}", al, [mes])
+        add(f"{k}.prima", f["diferencia_txt"], f"Breakeven − REM (prima implícita), inflación de {q}", al, [mes])
+        add(f"{k}.cambio", f.get("cambio_txt"), f"Cambio en la semana del breakeven de {q}", al, [mes])
+        add(f"{k}.banda", f.get("banda_txt"), f"Banda del breakeven de {q}", al, [mes])
     dd = h["dolar_descontado"]
     add("dd.comparacion", dd.get("comparacion"), "Dólar descontado: fechas que se comparan", [])
     for f in dd["vencimientos"]:
@@ -133,7 +135,7 @@ def lista_para_ia(F: dict) -> str:
 
 # ---------------------------------------------------------------- verificación
 
-ORACION = re.compile(r"[^.;:\n]+(?:[.;:\n]|$)")
+ORACION = re.compile(r"[^.\n]+(?:[.\n]|$)")   # solo punto y salto de línea: ":" y ";" no cortan la oración
 TICKER = re.compile(r"\b[A-Z]{1,5}\d+[A-Z\d]*\b")
 NUM_SUELTO = re.compile(r"\d")
 PERMITIDO = re.compile(r"\b(?:20\d\d|12 meses|10 años|un día|1 día)\b")
@@ -144,6 +146,7 @@ def _oraciones(texto: str) -> list[str]:
     t = REF.sub(lambda m: "{" + m.group(1).replace(".", "§") + "}", texto)
     t = re.sub(r"(\d)\.(\d)", r"\1¤\2", t)               # 1.067 no corta
     t = t.replace("EE.UU.", "EEUU").replace("vs.", "vs")
+    t = re.sub(r"\.(?=\s*[a-záéíóúñ(),;])", "¤", t)   # "ley arg.)" o "arg., " no cortan la oración
     out = []
     for o in ORACION.findall(t):
         out.append(o.replace("§", ".").replace("¤", "."))
@@ -175,7 +178,8 @@ def verificar_texto(texto: str, F: dict) -> dict:
                            "detalle": "todo número tiene que ir como referencia {…}"})
         sin_n = _norm(sin)
         tickers = [(m.start(), m.group()) for m in TICKER.finditer(sin)]
-        anclas = [(pos, r) for pos, r in refs if r.endswith((".periodo", ".vto"))]
+        anclas = [(pos, r[:-8] + ".mes" if r.startswith("be.") and r.endswith(".periodo") else r)
+                  for pos, r in refs if r.endswith((".periodo", ".vto", ".mes"))]
         for pos, r in refs:
             usadas += 1
             if r not in F:
@@ -234,7 +238,7 @@ def _afirmaciones(o: str, refs: list[tuple[int, str]], F: dict) -> list[dict]:
             if any(0 <= pos - m.end() <= 25 and r.endswith("." + campo) for pos, r in refs):
                 continue
             # el dato al que se refiere: el último número citado antes de la frase (no fechas ni comparaciones)
-            antes = [r for pos, r in refs if pos < m.start() and r in F and not r.endswith(("_fecha", ".comparacion", ".periodo", ".vto"))]
+            antes = [r for pos, r in refs if pos < m.start() and r in F and not r.endswith(("_fecha", ".comparacion", ".periodo", ".vto", ".mes"))]
             if not antes:
                 out.append({"tipo": "afirmación sin dato", "oracion": o.strip(), "detalle": f"dice «{m.group()}» sin un dato antes"})
                 continue

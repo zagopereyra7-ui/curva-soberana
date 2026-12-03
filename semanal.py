@@ -319,17 +319,21 @@ def hechos_inflacion(f: pd.Timestamp) -> dict:
     for _, r in a.sort_values("desde").iterrows():
         meses = json.loads(r.meses)
         mes_ppal = max(meses, key=lambda m: m[1])[0]
+        mp = pd.Timestamp(mes_ppal + "-01")
         p = {"desde": r.desde, "hasta": r.hasta, "periodo_txt": f"{ffecha(r.desde)} al {ffecha(r.hasta)}",
              "mes_principal": fmes(mes_ppal + "-01"),
+             # los bonos CER ajustan con la inflación de unos dos meses antes: la ventana mide la de ESTE mes
+             "mes_inflacion_txt": f"{MESES_L[mp.month - 1]} de {mp.year}", "mes_inflacion_corto": MESES_L[mp.month - 1],
              "mercado": round(r.mercado, 2), "mercado_txt": fnum(r.mercado, 1) + "%",
              "rem": round(r.rem, 2), "rem_txt": fnum(r.rem, 1) + "%",
              "diferencia_pp": round(r.mercado - r.rem, 2), "diferencia_txt": fsig(r.mercado - r.rem, 1, " pp"),
              "banda_txt": f"{fnum(r.banda_min, 1)}% a {fnum(r.banda_max, 1)}%"}
         if len(ant):
-            m = ant[(ant.desde == r.desde) & (ant.hasta == r.hasta)]
+            # cambio en la semana: el mismo MES de inflación (las fechas de la ventana se corren de una semana a otra)
+            m = ant[ant.meses.apply(lambda x: max(json.loads(x), key=lambda q: q[1])[0]) == mes_ppal]
             if len(m):
                 c = r.mercado - float(m.mercado.iloc[0])
-                p.update({"cambio_pp": round(c, 2), "cambio_txt": fsig(c, 1, " pp")})
+                p.update({"cambio_pp": round(c, 2), "cambio_txt": fsig(c, 2, " pp")})   # 2 decimales: los cambios son chicos
         filas.append(p)
     # inflación acumulada que descuenta el mercado en el horizonte cubierto
     return {"fecha": hoy, "fecha_anterior": f0, "comparacion": f"{ffecha(hoy)} vs. {ffecha(f0)}" if f0 else "", "rem_edicion": a.rem_edicion.iloc[0] if len(a) else None, "meses": filas,
@@ -585,13 +589,13 @@ def graficos(h: dict) -> dict:
                                    for p in c["puntos"] if "tir_anterior" in p]})
         g["curva_" + c["id"]] = grafico(ser, "Duración modificada (años)", "TIR (%)", fmt_y=lambda v: fnum(v, 0) + "%")
     inf = h["inflacion_descontada"]["meses"]
-    et = {i: f["mes_principal"] for i, f in enumerate(inf)}
+    et = {i: f["mes_inflacion_corto"].capitalize() for i, f in enumerate(inf)}
     g["inflacion"] = grafico([
         {"nombre": "Mercado (breakeven)", "color": PAL["azul"], "tipo": "barra", "etiquetas_x": et,
-         "puntos": [(i, f["mercado"], f"{f['periodo_txt']}: mercado {f['mercado_txt']} mensual") for i, f in enumerate(inf)]},
+         "puntos": [(i, f["mercado"], f"Inflación de {f['mes_inflacion_txt']} (bonos {f['periodo_txt']}): breakeven {f['mercado_txt']}") for i, f in enumerate(inf)]},
         {"nombre": "REM del BCRA", "color": PAL["gris"], "tipo": "barra",
-         "puntos": [(i, f["rem"], f"{f['periodo_txt']}: REM {f['rem_txt']}") for i, f in enumerate(inf)]},
-    ], "Período (mes que más pesa)", "Inflación mensual (%)", fmt_y=lambda v: fnum(v, 1) + "%", y_min=0, barras=True)
+         "puntos": [(i, f["rem"], f"Inflación de {f['mes_inflacion_txt']}: REM {f['rem_txt']}") for i, f in enumerate(inf)]},
+    ], "Mes de inflación que mide", "Inflación mensual (%)", fmt_y=lambda v: fnum(v, 1) + "%", y_min=0, barras=True)
     dd = h["dolar_descontado"]
     base = pd.Timestamp(h["fecha"])
     meses = lambda v: (pd.Timestamp(v) - base).days / 30.4
@@ -758,10 +762,10 @@ def tarjeta(v: dict) -> str:
 
 
 def tabla_inflacion(h):
-    filas = "".join(f'<tr><td>{f["periodo_txt"]}</td><td>{f["mes_principal"]}</td><td class="num">{f["mercado_txt"]}</td>'
+    filas = "".join(f'<tr><td><b>{f["mes_inflacion_txt"].capitalize()}</b></td><td style="color:var(--suave)">{f["periodo_txt"]}</td><td class="num">{f["mercado_txt"]}</td>'
                     f'<td class="num">{f["rem_txt"]}</td><td class="num">{f["diferencia_txt"]}</td>'
                     f'<td class="num">{f.get("cambio_txt", "–")}</td></tr>' for f in h["inflacion_descontada"]["meses"])
-    return ('<table class="t"><tr><th>Período</th><th>Mes</th><th class="num">Mercado</th><th class="num">REM</th>'
+    return ('<table class="t"><tr><th>Inflación de</th><th>Ventana de los bonos</th><th class="num">Breakeven</th><th class="num">REM</th>'
             f'<th class="num">Prima implícita</th><th class="num">Cambio en la semana</th></tr>{filas}</table>')
 
 
@@ -801,7 +805,7 @@ def lateral(h: dict) -> str:
     inf = h["inflacion_descontada"]["meses"]
     if inf:
         f = inf[0]
-        items.append(f'<div class="clave"><span class="n">Inflación de breakeven ({f["periodo_txt"]})</span>'
+        items.append(f'<div class="clave"><span class="n">Inflación de breakeven ({f["mes_inflacion_corto"]})</span>'
                      f'<span class="v">{f["mercado_txt"]}</span><span class="c igual">REM {f["rem_txt"]}</span></div>')
     dd = h["dolar_descontado"]["vencimientos"]
     if dd:
@@ -869,7 +873,7 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 
 <section id="expectativas"><div class="seccion-t"><h2>Qué descuenta el mercado</h2><p>Inflación y dólar implícitos en los precios de los bonos, comparados con el Relevamiento de Expectativas (REM) del BCRA.</p></div>
 <div class="graf-grid">
-{gcard('inflacion', 'Inflación de breakeven vs. REM', 'Inflación mensual que surge de comparar bonos a tasa fija contra CER. Incluye una prima de riesgo: la diferencia con el REM no es solo expectativa.', tabla_inflacion(h))}
+{gcard('inflacion', 'Inflación de breakeven vs. REM', 'Inflación mensual que surge de comparar bonos a tasa fija contra CER. Los bonos CER ajustan con la inflación de dos meses antes: por eso la ventana de mediados de diciembre a mediados de enero mide la inflación de noviembre. Incluye una prima de riesgo: la diferencia con el REM no es solo expectativa.', tabla_inflacion(h))}
 {gcard('dolar', 'Dólar oficial que descuenta el mercado', 'Comparando LECAP/BONCAP contra dólar linked del mismo vencimiento.', tabla_dolar(h))}
 </div></section>
 

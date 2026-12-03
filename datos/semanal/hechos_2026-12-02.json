@@ -7326,6 +7326,8 @@
     "hasta": "2027-01-15",
     "periodo_txt": "15/12 al 15/1",
     "mes_principal": "nov-26",
+    "mes_inflacion_txt": "noviembre de 2026",
+    "mes_inflacion_corto": "noviembre",
     "mercado": 1.81,
     "mercado_txt": "1,8%",
     "rem": 1.7,
@@ -7334,13 +7336,15 @@
     "diferencia_txt": "+0,1 pp",
     "banda_txt": "1,8% a 1,8%",
     "cambio_pp": 0.04,
-    "cambio_txt": "0,0 pp"
+    "cambio_txt": "+0,04 pp"
    },
    {
     "desde": "2027-01-15",
     "hasta": "2027-03-15",
     "periodo_txt": "15/1 al 15/3",
     "mes_principal": "dic-26",
+    "mes_inflacion_txt": "diciembre de 2026",
+    "mes_inflacion_corto": "diciembre",
     "mercado": 2.01,
     "mercado_txt": "2,0%",
     "rem": 1.77,
@@ -7349,13 +7353,15 @@
     "diferencia_txt": "+0,2 pp",
     "banda_txt": "2,0% a 2,0%",
     "cambio_pp": -0.05,
-    "cambio_txt": "0,0 pp"
+    "cambio_txt": "−0,05 pp"
    },
    {
     "desde": "2027-03-15",
     "hasta": "2027-04-16",
     "periodo_txt": "15/3 al 16/4",
     "mes_principal": "feb-27",
+    "mes_inflacion_txt": "febrero de 2027",
+    "mes_inflacion_corto": "febrero",
     "mercado": 1.86,
     "mercado_txt": "1,9%",
     "rem": 1.6,
@@ -7364,13 +7370,15 @@
     "diferencia_txt": "+0,3 pp",
     "banda_txt": "1,7% a 2,0%",
     "cambio_pp": -0.27,
-    "cambio_txt": "−0,3 pp"
+    "cambio_txt": "−0,27 pp"
    },
    {
     "desde": "2027-04-16",
     "hasta": "2027-05-14",
     "periodo_txt": "16/4 al 14/5",
     "mes_principal": "mar-27",
+    "mes_inflacion_txt": "marzo de 2027",
+    "mes_inflacion_corto": "marzo",
     "mercado": 1.99,
     "mercado_txt": "2,0%",
     "rem": 1.7,
@@ -7379,13 +7387,15 @@
     "diferencia_txt": "+0,3 pp",
     "banda_txt": "1,8% a 2,1%",
     "cambio_pp": -0.53,
-    "cambio_txt": "−0,5 pp"
+    "cambio_txt": "−0,53 pp"
    },
    {
     "desde": "2027-05-14",
     "hasta": "2027-06-15",
     "periodo_txt": "14/5 al 15/6",
     "mes_principal": "abr-27",
+    "mes_inflacion_txt": "abril de 2027",
+    "mes_inflacion_corto": "abril",
     "mercado": 2.43,
     "mercado_txt": "2,4%",
     "rem": 1.66,
@@ -7394,7 +7404,7 @@
     "diferencia_txt": "+0,8 pp",
     "banda_txt": "2,4% a 2,5%",
     "cambio_pp": 0.46,
-    "cambio_txt": "+0,5 pp"
+    "cambio_txt": "+0,46 pp"
    }
   ],
   "nota": "Inflación mensual que descuenta el mercado al comparar bonos a tasa fija contra bonos CER (breakeven), contra la mediana del REM del BCRA. La banda es el rango según qué par de bonos se use."
