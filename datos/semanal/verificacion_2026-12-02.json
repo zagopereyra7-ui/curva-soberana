@@ -1,7 +1,9 @@
 {
  "fecha": "2026-12-02",
- "total": 104,
- "verificados": 104,
+ "total": 105,
+ "verificados": 105,
  "fallas": [],
- "ok": true
+ "ok": true,
+ "controles_ok": 51,
+ "controles_total": 52
 }

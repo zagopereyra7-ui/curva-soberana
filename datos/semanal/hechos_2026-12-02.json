@@ -3315,7 +3315,7 @@
   },
   {
    "id": "dxy",
-   "nombre": "Dólar global (DXY)",
+   "nombre": "Índice dólar (DXY)",
    "grupo": "Mundo",
    "unidad": "",
    "nota": "Índice",
@@ -4585,13 +4585,13 @@
   },
   {
    "grupo": "Frescura",
-   "que": "Dólar global (DXY)",
+   "que": "Índice dólar (DXY)",
    "estado": "ok",
    "detalle": "último dato 2026-12-02 (0 días de atraso, tope 9)"
   },
   {
    "grupo": "Saltos",
-   "que": "Dólar global (DXY)",
+   "que": "Índice dólar (DXY)",
    "estado": "ok",
    "detalle": "último cambio dentro de lo habitual (0.1 desvíos)"
   },

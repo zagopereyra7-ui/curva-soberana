@@ -14,12 +14,14 @@ function Anotar($t) { "$(Get-Date -Format HH:mm:ss) $t" | Out-File $log -Append 
 
 Anotar "Inicio"
 git pull -q --ff-only --autostash 2>&1 | Out-File $log -Append -Encoding utf8
+python semanal_test.py 2>&1 | Out-File $log -Append -Encoding utf8
+if ($LASTEXITCODE -ne 0) { Anotar "NO publicado: fallan las pruebas del control"; exit 1 }
 python semanal.py hechos 2>&1 | Out-File $log -Append -Encoding utf8
 if ($LASTEXITCODE -ne 0) { Anotar "NO publicado: falló un control de datos"; exit 1 }
 $hechos = (Get-ChildItem "datos\semanal\hechos_*.json" | Sort-Object Name | Select-Object -Last 1)
 $fecha = $hechos.BaseName.Replace("hechos_", "")
 $informe = "datos\semanal\informe_$fecha.md"
-$fichas = Join-Path $dir "datos\semanalichas_$fecha.txt"
+$fichas = Join-Path $dir "datos\semanal\fichas_$fecha.txt"
 $prompt = (Get-Content "semanal_prompt.txt" -Raw -Encoding UTF8).Replace("{HECHOS}", $fichas).Replace("{INFORME}", (Join-Path $dir $informe))
 
 for ($i = 1; $i -le 2; $i++) {

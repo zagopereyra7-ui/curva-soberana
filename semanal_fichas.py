@@ -138,29 +138,45 @@ def _tiene(o: str, on: str, c: str) -> bool:
     return re.search(r"(?<![a-z])" + re.escape(_norm(c)) + r"(?![a-z])", on) is not None
 
 
+def _mas_cercano(pos: int, menciones: list[tuple[int, str]]) -> str | None:
+    """El nombrado justo ANTES del dato ("la T15E7, con 2,08%"); si no hay ninguno antes, el primero después."""
+    antes = [m for m in menciones if m[0] < pos]
+    if antes:
+        return max(antes)[1]
+    return min(menciones)[1] if menciones else None
+
+
 def verificar_texto(texto: str, F: dict) -> dict:
     fallas, usadas = [], 0
     for o in _oraciones(texto):
-        refs = REF.findall(o)
-        sin_refs = TICKER.sub(" ", PERMITIDO.sub(" ", REF.sub(" ", o)))
-        if NUM_SUELTO.search(sin_refs):
+        refs = [(m.start(), m.group(1)) for m in REF.finditer(o)]
+        # la oración sin referencias (con espacios del mismo largo, para conservar las posiciones)
+        sin = REF.sub(lambda m: " " * len(m.group(0)), o)
+        if NUM_SUELTO.search(TICKER.sub(" ", PERMITIDO.sub(" ", sin))):
             fallas.append({"tipo": "número escrito a mano", "oracion": o.strip(),
                            "detalle": "todo número tiene que ir como referencia {…}"})
-        on = _norm(o)
-        for r in refs:
+        sin_n = _norm(sin)
+        tickers = [(m.start(), m.group()) for m in TICKER.finditer(sin)]
+        anclas = [(pos, r) for pos, r in refs if r.endswith((".periodo", ".vto"))]
+        for pos, r in refs:
             usadas += 1
             if r not in F:
                 fallas.append({"tipo": "referencia inexistente", "oracion": o.strip(), "detalle": "{" + r + "}"})
                 continue
-            d = F[r]
-            ok_clave = not d["claves"] or any(_tiene(o, on, c) for c in d["claves"])
-            ok_extra = all(x in refs or F.get(x, {}).get("txt", "\0") in o for x in d["extra"])
-            if not ok_clave or not ok_extra:
-                falta = []
-                if not ok_clave:
-                    falta.append("nombrar " + " / ".join(d["claves"]))
-                if not ok_extra:
-                    falta.append("incluir " + ", ".join("{" + x + "}" for x in d["extra"]))
+            d, falta = F[r], []
+            if d["claves"] and not any(_tiene(sin, sin_n, c) for c in d["claves"]):
+                falta.append("nombrar " + " / ".join(d["claves"]))
+            # dato de un bono: el ticker más cercano en la oración tiene que ser el suyo
+            if d["claves"] and TICKER.fullmatch(d["claves"][0]) and len(d["claves"]) == 1:
+                if _mas_cercano(pos, tickers) not in (None, d["claves"][0]):
+                    falta.append(f"tener a {d['claves'][0]} como el último bono nombrado antes del dato (el último es {_mas_cercano(pos, tickers)})")
+            # breakeven / dólar descontado: la referencia de período más cercana tiene que ser la suya
+            for x in d["extra"]:
+                if x not in [a for _, a in anclas]:
+                    falta.append("incluir {" + x + "}")
+                elif _mas_cercano(pos, anclas) != x:
+                    falta.append("tener {" + x + "} como el último período nombrado antes del dato")
+            if falta:
                 fallas.append({"tipo": "fuera de contexto", "oracion": o.strip(),
                                "detalle": f"{{{r}}} es «{d['que']}»: la oración tiene que " + " y ".join(falta)})
     return {"referencias": usadas, "fallas": fallas, "ok": usadas > 0 and not fallas}

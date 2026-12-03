@@ -717,7 +717,7 @@ def tabla_controles(h: dict) -> str:
     orden = sorted(h.get("controles", []), key=lambda c: {"falla": 0, "aviso": 1, "ok": 2}[c["estado"]])
     filas = "".join(f'<tr><td class="e {c["estado"]}">{ic[c["estado"]]}</td><td>{html.escape(c["grupo"])}</td>'
                     f'<td>{html.escape(c["que"])}</td><td style="color:var(--suave)">{html.escape(c["detalle"])}</td></tr>' for c in orden)
-    return f'<details class="mas" open><summary>Ver los {len(orden)} controles</summary><table class="t ctr">{filas}</table></details>'
+    return f'<details class="mas"><summary>Ver los {len(orden)} controles</summary><table class="t ctr">{filas}</table></details>'
 
 
 def lateral(h: dict) -> str:

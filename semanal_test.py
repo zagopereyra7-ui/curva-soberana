@@ -1,0 +1,36 @@
+"""Pruebas del control del Semanal: errores que la IA podría cometer y que el control TIENE que frenar.
+Uso: python semanal_test.py   (sale con error si alguna prueba no da lo esperado)"""
+import json
+import sys
+from pathlib import Path
+
+import semanal_fichas as FI
+
+sys.stdout.reconfigure(encoding="utf-8")
+h = json.load(open(sorted(Path("datos/semanal").glob("hechos_*.json"))[-1], encoding="utf-8"))
+F = FI.fichas(dict(h, variables=[v for v in h["variables"] if not v.get("en_revision")]))
+be = next(k[:-8] for k in F if k.startswith("be.") and k.endswith(".periodo"))
+be2 = [k[:-8] for k in F if k.startswith("be.") and k.endswith(".periodo")][1]
+PRUEBAS = [  # (texto, ¿tiene que pasar?, qué prueba)
+    ("El riesgo país cerró en {embi.valor}.", True, "dato correcto"),
+    ("El riesgo país cerró en {brecha.valor}.", False, "dato de otra variable"),
+    ("El riesgo país cerró en 970 pb.", False, "número escrito a mano"),
+    ("El riesgo país cerró en {embi.valor_final}.", False, "referencia inventada"),
+    ("La T15E7 rinde {T30A7.tir}.", False, "TIR de otro bono"),
+    ("La T15E7 rinde {T30A7.tir} y la T30A7 rinde {T15E7.tir}.", False, "bonos cruzados"),
+    ("La T15E7 rinde {T15E7.tir} y la T30A7 rinde {T30A7.tir}.", True, "dos bonos bien"),
+    (f"El breakeven es {{{be}.mercado}}.", False, "breakeven sin período"),
+    (f"Para {{{be}.periodo}} el breakeven fue {{{be2}.mercado}}.", False, "breakeven de otro período"),
+    (f"Para {{{be}.periodo}} el breakeven fue {{{be}.mercado}}.", True, "breakeven bien"),
+    ("La T15E7 rinde una TEM de {T15E7.tem} y la S16L7, una TEM de {S16L7.tem}.", True, "dos bonos, dato después del nombre"),
+    ("La TEM pasa de {T15E7.tem} en la T15E7 a {S16L7.tem} en la S16L7.", False, "dato antes del nombre del bono (ambiguo)"),
+    ("La brecha quedó en {brecha.valor} y el riesgo país en 1.000 pb.", False, "un número a mano entre datos buenos"),
+]
+mal = 0
+for texto, debe, que in PRUEBAS:
+    ok = FI.verificar_texto(texto, F)["ok"]
+    bien = ok == debe
+    mal += not bien
+    print("✓" if bien else "✗", que, "→", "pasa" if ok else "frena")
+print(f"{len(PRUEBAS) - mal}/{len(PRUEBAS)} pruebas bien")
+sys.exit(1 if mal else 0)
