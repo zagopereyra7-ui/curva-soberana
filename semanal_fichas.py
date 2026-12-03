@@ -54,8 +54,16 @@ def fichas(h: dict) -> dict[str, dict]:
         add(f"{k}.anterior", v.get("valor_anterior_txt"), f"{n}: dato anterior ({v['comparacion']})", al)
         add(f"{k}.cambio", v.get("cambio_txt"), f"{n}: cambio ({v['comparacion']})", al)
         add(f"{k}.cambio_pct", v.get("cambio_pct_txt"), f"{n}: cambio % ({v['comparacion']})", al)
-        add(f"{k}.max12", v.get("max_12m_txt"), f"{n}: máximo de 12 meses", al)
-        add(f"{k}.min12", v.get("min_12m_txt"), f"{n}: mínimo de 12 meses", al)
+        add(f"{k}.max12", v.get("max_12m_txt"), f"{n}: máximo de 12 meses"
+            + (" (es el dato de hoy: está en su máximo de 12 meses)" if v.get("es_max_12m") else ""), al)
+        add(f"{k}.max12_fecha", v.get("max_12m_fecha"), f"{n}: fecha del máximo de 12 meses", al)
+        add(f"{k}.min12", v.get("min_12m_txt"), f"{n}: mínimo de 12 meses"
+            + (" (es el dato de hoy: está en su mínimo de 12 meses)" if v.get("es_min_12m") else ""), al)
+        add(f"{k}.min12_fecha", v.get("min_12m_fecha"), f"{n}: fecha del mínimo de 12 meses", al)
+        add(f"{k}.pico_sem", v.get("max_sem_txt"), f"{n}: pico (máximo) de la semana", al)
+        add(f"{k}.pico_sem_fecha", v.get("max_sem_fecha"), f"{n}: día del pico de la semana", al)
+        add(f"{k}.piso_sem", v.get("min_sem_txt"), f"{n}: piso (mínimo) de la semana", al)
+        add(f"{k}.piso_sem_fecha", v.get("min_sem_fecha"), f"{n}: día del piso de la semana", al)
         add(f"{k}.comparacion", v.get("comparacion"), f"{n}: fechas que se comparan", al)
     cp = h["curvas_pesos"]
     add("pesos.comparacion", cp.get("comparacion"), "Curvas en pesos: fechas que se comparan", [])
@@ -179,7 +187,40 @@ def verificar_texto(texto: str, F: dict) -> dict:
             if falta:
                 fallas.append({"tipo": "fuera de contexto", "oracion": o.strip(),
                                "detalle": f"{{{r}}} es «{d['que']}»: la oración tiene que " + " y ".join(falta)})
+        fallas += _afirmaciones(o, refs, F)
     return {"referencias": usadas, "fallas": fallas, "ok": usadas > 0 and not fallas}
+
+
+# "máximo de 12 meses", "pico de la semana"...: el dato al que se refiere tiene que ser ese máximo o ese pico
+AFIRMACIONES = [
+    (re.compile(r"m[aá]ximo (?:de|en|de los [uú]ltimos) (?:12|doce) meses|m[aá]ximo del a[nñ]o"), "max12", "el máximo de 12 meses"),
+    (re.compile(r"m[ií]nimo (?:de|en|de los [uú]ltimos) (?:12|doce) meses|m[ií]nimo del a[nñ]o"), "min12", "el mínimo de 12 meses"),
+    (re.compile(r"pico (?:de|en) la semana|m[aá]ximo (?:de|en) la semana"), "pico_sem", "el pico de la semana"),
+    (re.compile(r"piso (?:de|en) la semana|m[ií]nimo (?:de|en) la semana"), "piso_sem", "el piso de la semana"),
+]
+
+
+def _afirmaciones(o: str, refs: list[tuple[int, str]], F: dict) -> list[dict]:
+    out = []
+    on = o.lower()
+    for rx, campo, nombre in AFIRMACIONES:
+        for m in rx.finditer(on):
+            # "su máximo de 12 meses de {embi.max12}": cita el máximo, no dice que el dato de hoy lo sea
+            if any(0 <= pos - m.end() <= 25 and r.endswith("." + campo) for pos, r in refs):
+                continue
+            # el dato al que se refiere: el último número citado antes de la frase (no fechas ni comparaciones)
+            antes = [r for pos, r in refs if pos < m.start() and r in F and not r.endswith(("_fecha", ".comparacion", ".periodo", ".vto"))]
+            if not antes:
+                out.append({"tipo": "afirmación sin dato", "oracion": o.strip(), "detalle": f"dice «{m.group()}» sin un dato antes"})
+                continue
+            r = antes[-1]
+            k = r.split(".")[0]
+            obj = F.get(f"{k}.{campo}")
+            if obj is None or F[r]["txt"] != obj["txt"]:
+                real = f" ({nombre} es {obj['txt']})" if obj else ""
+                out.append({"tipo": "afirmación falsa", "oracion": o.strip(),
+                            "detalle": f"dice que {{{r}}} = {F[r]['txt']} es {nombre}, y no lo es{real}"})
+    return out
 
 
 def completar(texto_html: str, F: dict) -> str:

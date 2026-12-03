@@ -341,7 +341,15 @@
     ]
    ],
    "max_12m_txt": "$ 1.619,25",
-   "min_12m_txt": "$ 1.352,98"
+   "min_12m_txt": "$ 1.352,98",
+   "max_12m_fecha": "1/12/2026",
+   "min_12m_fecha": "16/4/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "$ 1.619,25",
+   "max_sem_fecha": "1/12",
+   "min_sem_txt": "$ 1.600,69",
+   "min_sem_fecha": "26/11"
   },
   {
    "id": "mep",
@@ -685,7 +693,15 @@
     ]
    ],
    "max_12m_txt": "$ 1.701,05",
-   "min_12m_txt": "$ 1.394,84"
+   "min_12m_txt": "$ 1.394,84",
+   "max_12m_fecha": "20/11/2026",
+   "min_12m_fecha": "23/2/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "$ 1.662,96",
+   "max_sem_fecha": "26/11",
+   "min_sem_txt": "$ 1.656,65",
+   "min_sem_fecha": "30/11"
   },
   {
    "id": "ccl",
@@ -1029,7 +1045,15 @@
     ]
    ],
    "max_12m_txt": "$ 1.805,18",
-   "min_12m_txt": "$ 1.441,41"
+   "min_12m_txt": "$ 1.441,41",
+   "max_12m_fecha": "20/11/2026",
+   "min_12m_fecha": "23/2/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "$ 1.759,85",
+   "max_sem_fecha": "26/11",
+   "min_sem_txt": "$ 1.740,03",
+   "min_sem_fecha": "30/11"
   },
   {
    "id": "brecha",
@@ -1369,7 +1393,15 @@
     ]
    ],
    "max_12m_txt": "14,5%",
-   "min_12m_txt": "2,8%"
+   "min_12m_txt": "2,8%",
+   "max_12m_fecha": "20/11/2026",
+   "min_12m_fecha": "2/2/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "9,9%",
+   "max_sem_fecha": "26/11",
+   "min_sem_txt": "7,9%",
+   "min_sem_fecha": "1/12"
   },
   {
    "id": "embi",
@@ -1735,7 +1767,15 @@
     ]
    ],
    "max_12m_txt": "1.094 pb",
-   "min_12m_txt": "402 pb"
+   "min_12m_txt": "402 pb",
+   "max_12m_fecha": "24/11/2026",
+   "min_12m_fecha": "10/7/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "1.067 pb",
+   "max_sem_fecha": "26/11",
+   "min_sem_txt": "960 pb",
+   "min_sem_fecha": "27/11"
   },
   {
    "id": "reservas",
@@ -2067,7 +2107,15 @@
     ]
    ],
    "max_12m_txt": "US$ 50.913 M",
-   "min_12m_txt": "US$ 41.095 M"
+   "min_12m_txt": "US$ 41.095 M",
+   "max_12m_fecha": "25/8/2026",
+   "min_12m_fecha": "30/12/2025",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "US$ 48.819 M",
+   "max_sem_fecha": "24/11",
+   "min_sem_txt": "US$ 47.434 M",
+   "min_sem_fecha": "30/11"
   },
   {
    "id": "caucion",
@@ -2403,7 +2451,15 @@
     ]
    ],
    "max_12m_txt": "76,31%",
-   "min_12m_txt": "17,59%"
+   "min_12m_txt": "17,59%",
+   "max_12m_fecha": "30/12/2025",
+   "min_12m_fecha": "3/12/2025",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "23,76%",
+   "max_sem_fecha": "1/12",
+   "min_sem_txt": "20,50%",
+   "min_sem_fecha": "26/11"
   },
   {
    "id": "tamar",
@@ -2739,7 +2795,15 @@
     ]
    ],
    "max_12m_txt": "38,06%",
-   "min_12m_txt": "21,38%"
+   "min_12m_txt": "21,38%",
+   "max_12m_fecha": "22/1/2026",
+   "min_12m_fecha": "12/6/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "24,25%",
+   "max_sem_fecha": "1/12",
+   "min_sem_txt": "23,31%",
+   "min_sem_fecha": "27/11"
   },
   {
    "id": "badlar",
@@ -3075,7 +3139,15 @@
     ]
    ],
    "max_12m_txt": "36,44%",
-   "min_12m_txt": "19,69%"
+   "min_12m_txt": "19,69%",
+   "max_12m_fecha": "23/1/2026",
+   "min_12m_fecha": "10/6/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "23,31%",
+   "max_sem_fecha": "1/12",
+   "min_sem_txt": "21,94%",
+   "min_sem_fecha": "25/11"
   },
   {
    "id": "inf_mes",
@@ -3147,7 +3219,11 @@
     ]
    ],
    "max_12m_txt": "3,4%",
-   "min_12m_txt": "1,7%"
+   "min_12m_txt": "1,7%",
+   "max_12m_fecha": "31/3/2026",
+   "min_12m_fecha": "31/8/2026",
+   "es_max_12m": false,
+   "es_min_12m": false
   },
   {
    "id": "inf_esp12",
@@ -3219,7 +3295,11 @@
     ]
    ],
    "max_12m_txt": "24,2%",
-   "min_12m_txt": "20,1%"
+   "min_12m_txt": "20,1%",
+   "max_12m_fecha": "30/4/2026",
+   "min_12m_fecha": "31/12/2025",
+   "es_max_12m": false,
+   "es_min_12m": false
   },
   {
    "id": "ust10",
@@ -3575,7 +3655,15 @@
     ]
    ],
    "max_12m_txt": "5,31%",
-   "min_12m_txt": "3,96%"
+   "min_12m_txt": "3,96%",
+   "max_12m_fecha": "5/10/2026",
+   "min_12m_fecha": "27/2/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "5,08%",
+   "max_sem_fecha": "2/12",
+   "min_sem_txt": "4,92%",
+   "min_sem_fecha": "30/11"
   },
   {
    "id": "dxy",
@@ -3931,7 +4019,15 @@
     ]
    ],
    "max_12m_txt": "104,8",
-   "min_12m_txt": "96,2"
+   "min_12m_txt": "96,2",
+   "max_12m_fecha": "2/12/2026",
+   "min_12m_fecha": "27/1/2026",
+   "es_max_12m": true,
+   "es_min_12m": false,
+   "max_sem_txt": "104,8",
+   "max_sem_fecha": "2/12",
+   "min_sem_txt": "104,0",
+   "min_sem_fecha": "27/11"
   },
   {
    "id": "soja",
@@ -4287,7 +4383,15 @@
     ]
    ],
    "max_12m_txt": "US$ 488/tn",
-   "min_12m_txt": "US$ 376/tn"
+   "min_12m_txt": "US$ 376/tn",
+   "max_12m_fecha": "21/9/2026",
+   "min_12m_fecha": "13/1/2026",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "US$ 468/tn",
+   "max_sem_fecha": "2/12",
+   "min_sem_txt": "US$ 463/tn",
+   "min_sem_fecha": "30/11"
   },
   {
    "id": "brent",
@@ -4643,7 +4747,15 @@
     ]
    ],
    "max_12m_txt": "US$ 118,3/barril",
-   "min_12m_txt": "US$ 58,9/barril"
+   "min_12m_txt": "US$ 58,9/barril",
+   "max_12m_fecha": "31/3/2026",
+   "min_12m_fecha": "16/12/2025",
+   "es_max_12m": false,
+   "es_min_12m": false,
+   "max_sem_txt": "US$ 95,7/barril",
+   "max_sem_fecha": "30/11",
+   "min_sem_txt": "US$ 94,8/barril",
+   "min_sem_fecha": "1/12"
   }
  ],
  "curvas_pesos": {

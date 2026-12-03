@@ -24,6 +24,11 @@ PRUEBAS = [  # (texto, ¿tiene que pasar?, qué prueba)
     (f"Para {{{be}.periodo}} el breakeven fue {{{be}.mercado}}.", True, "breakeven bien"),
     ("La T15E7 rinde una TEM de {T15E7.tem} y la S16L7, una TEM de {S16L7.tem}.", True, "dos bonos, dato después del nombre"),
     ("La TEM pasa de {T15E7.tem} en la T15E7 a {S16L7.tem} en la S16L7.", False, "dato antes del nombre del bono (ambiguo)"),
+    ("El índice dólar (DXY) cerró en {dxy.valor}, su máximo de 12 meses.", F["dxy.valor"]["txt"] == F.get("dxy.max12", {}).get("txt"), "máximo de 12 meses (según el dato)"),
+    ("El riesgo país cerró en {embi.valor}, su máximo de 12 meses.", F["embi.valor"]["txt"] == F.get("embi.max12", {}).get("txt"), "máximo de 12 meses falso"),
+    ("El riesgo país cerró en {embi.valor}, el pico de la semana.", F["embi.valor"]["txt"] == F.get("embi.pico_sem", {}).get("txt"), "pico de la semana falso"),
+    ("El pico del riesgo país fue {embi.pico_sem} el {embi.pico_sem_fecha}.", True, "pico citado con su fecha"),
+    ("El riesgo país cerró en {embi.valor}, lejos de su máximo de 12 meses de {embi.max12}.", True, "cita el máximo, no lo afirma"),
     ("La brecha quedó en {brecha.valor} y el riesgo país en 1.000 pb.", False, "un número a mano entre datos buenos"),
 ]
 mal = 0

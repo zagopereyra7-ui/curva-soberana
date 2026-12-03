@@ -21,6 +21,7 @@ Un control automático revisa cada oración y el informe NO se publica si:
   · los del dólar descontado ({dd.XXX.tc}, {dd.XXX.deval}...) van en una oración que diga "dólar", "devaluación" o "REM" Y que incluya la referencia del vencimiento ({dd.XXX.vto}).
 
 ## Reglas de contenido
+0. Picos: para las variables que más se movieron, decí cuál fue el pico (o el piso) de la semana y qué día ({x.pico_sem} el {x.pico_sem_fecha}), sobre todo si el cierre quedó lejos del pico. Si un dato está en su máximo o mínimo de 12 meses (lo dice la descripción de la lista), mencionalo.
 1. No calcules nada ni deduzcas números que no estén en la lista. Si un dato no está (por ejemplo, no hay cambio semanal), no lo menciones.
 2. Fechas: para las comparaciones usá las referencias {…comparacion}. No escribas días de la semana.
 3. Describí, no opines ni recomiendes: nada de "conviene", "oportunidad", "creemos", "esperamos". Podés usar lecturas técnicas ("la curva se empinó", "el tramo corto subió más que el largo").

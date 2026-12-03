@@ -201,6 +201,15 @@ def hechos_variables(f: pd.Timestamp) -> list[dict]:
         s12 = s[(s.index > f - pd.Timedelta(days=365)) & (s.index <= f)]
         if len(s12) > 3:
             d["max_12m_txt"], d["min_12m_txt"] = _txt_valor(s12.max(), unidad, dec), _txt_valor(s12.min(), unidad, dec)
+            d["max_12m_fecha"], d["min_12m_fecha"] = ffecha(s12.idxmax(), True), ffecha(s12.idxmin(), True)
+            d["es_max_12m"] = bool(s12.idxmax() == fe)
+            d["es_min_12m"] = bool(s12.idxmin() == fe)
+        # pico y piso de la semana (entre la fecha de comparación y hoy), con su fecha
+        if not mensual and v0 is not None:
+            sw = s[(s.index > fe0) & (s.index <= fe)]          # los días de la semana, sin el de comparación
+            if len(sw) > 2:
+                d["max_sem_txt"], d["max_sem_fecha"] = _txt_valor(sw.max(), unidad, dec), ffecha(sw.idxmax())
+                d["min_sem_txt"], d["min_sem_fecha"] = _txt_valor(sw.min(), unidad, dec), ffecha(sw.idxmin())
         out.append(d)
     return out
 
@@ -660,6 +669,7 @@ a{color:var(--azul);text-decoration:none}a:hover{text-decoration:underline}
 .clave .c{font-size:12.5px;font-weight:600;white-space:nowrap}
 .dato{border-bottom:1px dotted #9db4e8;cursor:help}
 .ctr td.e{white-space:nowrap;font-weight:600}.ctr .ok{color:#0b6b51}.ctr .aviso{color:#b45309}.ctr .falla{color:var(--rojo)}
+.pico{font-size:11.5px;color:var(--suave);margin-top:3px}.marca12{color:var(--azul);font-weight:600}
 .revision{font-size:12px;color:#b45309;font-weight:600}
 .sube{color:var(--verde)}.baja{color:var(--rojo)}.igual{color:var(--suave)}
 section{scroll-margin-top:70px}
@@ -721,8 +731,15 @@ def tarjeta(v: dict) -> str:
     if v.get("en_revision"):
         cambio = '<span class="revision">⚠ Dato en revisión: no se usa en el informe</span>'
     rango = f'<span>12 m: {v.get("min_12m_txt", "")} – {v.get("max_12m_txt", "")}</span>' if v.get("max_12m_txt") else "<span></span>"
+    pico = ""
+    if v.get("max_sem_txt"):
+        pico = (f'<div class="pico">Semana: pico {v["max_sem_txt"]} ({v["max_sem_fecha"]}) · piso {v["min_sem_txt"]} ({v["min_sem_fecha"]})</div>')
+    if v.get("es_max_12m"):
+        pico += '<div class="pico marca12">▲ Máximo de 12 meses</div>'
+    elif v.get("es_min_12m"):
+        pico += '<div class="pico marca12">▼ Mínimo de 12 meses</div>'
     return (f'<div class="tar"><div class="n">{html.escape(v["nombre"])}</div><div class="v">{v["valor_txt"]}</div>'
-            f'<div>{cambio}</div>{sparkline(v["serie"], color)}<div class="pie">{rango}<span>{html.escape(v["nota"])}</span></div></div>')
+            f'<div>{cambio}</div>{pico}{sparkline(v["serie"], color)}<div class="pie">{rango}<span>{html.escape(v["nota"])}</span></div></div>')
 
 
 def tabla_inflacion(h):
