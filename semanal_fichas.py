@@ -83,6 +83,11 @@ def fichas(h: dict) -> dict[str, dict]:
         k, al = CLAVE_GRUPO.get(g, g), ALIAS_GRUPO.get(g, [g])
         add(f"{k}.tir_prom", d.get("tir_promedio_txt"), f"{g}: TIR promedio", al)
         add(f"{k}.cambio", d.get("cambio_mediano_txt"), f"{g}: cambio mediano de TIR", al)
+        add(f"{k}.tir_mediana", d.get("tir_mediana_txt"), f"{g}: TIR mediana de hoy", al)
+        add(f"{k}.max12", d.get("max_12m_txt"), f"{g}: TIR mediana máxima de 12 meses", al)
+        add(f"{k}.max12_fecha", d.get("max_12m_fecha"), f"{g}: fecha de la TIR mediana máxima de 12 meses", al)
+        add(f"{k}.min12", d.get("min_12m_txt"), f"{g}: TIR mediana mínima de 12 meses", al)
+        add(f"{k}.min12_fecha", d.get("min_12m_fecha"), f"{g}: fecha de la TIR mediana mínima de 12 meses", al)
     for p in cu["puntos"]:
         t, ok = p["ticker"], [p["ticker"]]
         add(f"{t}.tir", p["tir_txt"], f"{t}: TIR en dólares", ok)

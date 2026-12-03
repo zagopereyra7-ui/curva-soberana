@@ -287,6 +287,15 @@ def hechos_curva_usd(f: pd.Timestamp) -> dict:
         grupos[g] = {"tir_promedio_txt": fnum(sum(ts) / len(ts), 1) + "%",
                      **({"cambio_mediano_txt": fsig(float(pd.Series(c).median()), 0, " pb"),
                          "cambio_mediano_pb": round(float(pd.Series(c).median()))} if c else {})}
+    # historia: TIR mediana de cada grupo en los últimos 12 meses (GD y AL tienen historia reconstruida)
+    for g in grupos:
+        dg = d[(d.grupo == g) & (d.fecha <= hoy) & (d.fecha > (pd.Timestamp(hoy) - pd.Timedelta(days=365)).date().isoformat())]
+        med = dg.groupby("fecha").tir.median()
+        if len(med) > 60:
+            grupos[g].update({"tir_mediana_txt": fnum(med.iloc[-1], 1) + "%",
+                              "max_12m_txt": fnum(med.max(), 1) + "%", "max_12m_fecha": ffecha(med.idxmax(), True),
+                              "min_12m_txt": fnum(med.min(), 1) + "%", "min_12m_fecha": ffecha(med.idxmin(), True),
+                              "serie": [[k, round(float(v), 2)] for k, v in med.items()]})
     return {"fecha": hoy, "fecha_anterior": f0, "comparacion": f"{ffecha(hoy)} vs. {ffecha(f0)}" if f0 else "",
             "puntos": pts, "grupos": grupos,
             "nota": "TIR efectiva anual a precio cable (D × AL30C/AL30D). " +
