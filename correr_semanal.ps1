@@ -1,0 +1,40 @@
+# Semanal de Renta Fija: corre los viernes en esta PC (tarea de Windows "Semanal renta fija").
+# 1) baja lo último del repo  2) arma los datos de la semana  3) Claude (suscripción) redacta el informe
+# 4) se verifica cada número (si falla, Claude corrige una vez)  5) página + PDF  6) se sube a GitHub.
+param([switch]$SinSubir)
+$dir = "C:\Users\zpereyra\Proyectos\curva-soberana"
+Set-Location $dir
+New-Item -ItemType Directory -Force "datos\semanal\logs" | Out-Null
+$log = "datos\semanal\logs\" + (Get-Date -Format "yyyy-MM-dd_HHmm") + ".log"
+$env:PYTHONIOENCODING = "utf-8"
+$OutputEncoding = New-Object Text.UTF8Encoding $false
+Remove-Item Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue   # usa la suscripción, no la API
+$claude = "$env:APPDATA\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe"
+function Anotar($t) { "$(Get-Date -Format HH:mm:ss) $t" | Out-File $log -Append -Encoding utf8 }
+
+Anotar "Inicio"
+git stash -q 2>$null; git pull -q 2>&1 | Out-File $log -Append -Encoding utf8
+python semanal.py hechos 2>&1 | Out-File $log -Append -Encoding utf8
+$hechos = (Get-ChildItem "datos\semanal\hechos_*.json" | Sort-Object Name | Select-Object -Last 1)
+$fecha = $hechos.BaseName.Replace("hechos_", "")
+$informe = "datos\semanal\informe_$fecha.md"
+$prompt = (Get-Content "semanal_prompt.txt" -Raw -Encoding UTF8).Replace("{HECHOS}", $hechos.FullName).Replace("{INFORME}", (Join-Path $dir $informe))
+
+for ($i = 1; $i -le 2; $i++) {
+    Anotar "Redacción, intento $i"
+    $prompt | & $claude -p --settings "semanal_permisos.json" 2>&1 | Out-File $log -Append -Encoding utf8
+    python semanal.py verificar $fecha 2>&1 | Out-File $log -Append -Encoding utf8
+    if ($LASTEXITCODE -eq 0) { break }
+    $fallas = Get-Content "datos\semanal\verificacion_$fecha.json" -Raw -Encoding UTF8
+    $prompt = "El informe $((Join-Path $dir $informe)) tiene números que NO están en el archivo de datos $($hechos.FullName). " +
+              "Corregí SOLO esas frases usando números copiados tal cual de los campos _txt del archivo (o sacá el número). " +
+              "No toques nada más. Fallas:`n$fallas"
+}
+python semanal.py pagina $fecha 2>&1 | Out-File $log -Append -Encoding utf8
+if ($LASTEXITCODE -ne 0) { Anotar "NO publicado (verificación)"; exit 1 }
+if (-not $SinSubir) {
+    git add datos/semanal docs/semanal.html docs/semanal 2>&1 | Out-File $log -Append -Encoding utf8
+    git commit -q -m "Semanal de renta fija al $fecha" 2>&1 | Out-File $log -Append -Encoding utf8
+    git push -q 2>&1 | Out-File $log -Append -Encoding utf8
+}
+Anotar "Fin"

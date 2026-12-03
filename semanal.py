@@ -1,0 +1,834 @@
+"""Semanal de renta fija y macro: datos de la semana -> informe escrito por IA -> verificación -> página y PDF.
+
+Uso (lo corre correr_semanal.ps1 los viernes en la compu del usuario, con Claude Code y su suscripción):
+    python semanal.py hechos            # arma datos/semanal/hechos_<fecha>.json
+    (Claude escribe datos/semanal/informe_<fecha>.md siguiendo semanal_prompt.txt)
+    python semanal.py verificar         # cada número del informe tiene que estar en los hechos
+    python semanal.py pagina            # docs/semanal.html + docs/semanal/informe_<fecha>.html/.pdf
+
+La IA no calcula nada: solo redacta con los números ya calculados acá (vienen formateados en los hechos).
+Si un número del texto no aparece en los hechos, el informe no se publica.
+"""
+import datetime as dt
+import html
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+RAIZ = Path(__file__).resolve().parent
+DATOS = RAIZ / "datos"
+SEM = DATOS / "semanal"
+DOCS = RAIZ / "docs"
+DOCS_SEM = DOCS / "semanal"
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+MESES_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+           "noviembre", "diciembre"]
+
+# ---------------------------------------------------------------- formato argentino
+
+def fnum(x: float, dec: int = 2) -> str:
+    s = f"{abs(x):,.{dec}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return ("−" if x < 0 else "") + s
+
+
+def fsig(x: float, dec: int = 2, suf: str = "") -> str:
+    """Con signo explícito: +1,23% / −0,40 pp."""
+    if round(x, dec) == 0:
+        return fnum(0, dec) + suf
+    return ("+" if x > 0 else "−") + fnum(abs(x), dec) + suf
+
+
+def ffecha(d: str | dt.date, anio: bool = False) -> str:
+    d = pd.Timestamp(d)
+    return f"{d.day}/{d.month}" + (f"/{d.year}" if anio else "")
+
+
+def fmes(d: str) -> str:
+    d = pd.Timestamp(d)
+    return f"{MESES[d.month - 1]}-{str(d.year)[2:]}"
+
+
+# ---------------------------------------------------------------- series
+
+def _serie_vars(col: str) -> pd.Series:
+    v = pd.read_csv(DATOS / "variables_historial.csv", parse_dates=["fecha"]).set_index("fecha")
+    return v[col].dropna()
+
+
+def _serie_extra(clave: str) -> pd.Series:
+    d = json.load(open(DATOS / "series_extra.json", encoding="utf-8"))[clave]
+    s = pd.Series({pd.Timestamp(f): float(x) for f, x in d}).sort_index()
+    return s.dropna()
+
+
+# (id, nombre, grupo, origen, clave, unidad, decimales, tipo de cambio, ¿mensual?, nota)
+VARIABLES = [
+    ("a3500", "Dólar oficial (A3500)", "Dólar", "vars", "a3500", "$", 2, "pct", False, "Mayorista, BCRA"),
+    ("mep", "Dólar MEP", "Dólar", "vars", "mep", "$", 2, "pct", False, "AL30 / AL30D"),
+    ("ccl", "Dólar contado con liqui", "Dólar", "vars", "ccl", "$", 2, "pct", False, "AL30 / AL30C"),
+    ("brecha", "Brecha CCL vs. oficial", "Dólar", "vars", "brecha", "%", 1, "pp", False, "CCL / A3500 − 1"),
+    ("embi", "Riesgo país (EMBI)", "Bonos y riesgo", "vars", "embi", "pb", 0, "pb_abs", False, "JP Morgan"),
+    ("reservas", "Reservas brutas del BCRA", "Bonos y riesgo", "extra", "reservas", "US$ M", 0, "abs", False, "BCRA"),
+    ("caucion", "Caución a 1 día (TNA)", "Tasas en pesos", "vars", "caucion", "%", 2, "pb", False, "BYMA"),
+    ("tamar", "TAMAR bancos privados (TNA)", "Tasas en pesos", "extra", "tamar", "%", 2, "pb", False, "BCRA"),
+    ("badlar", "BADLAR bancos privados (TNA)", "Tasas en pesos", "extra", "badlar", "%", 2, "pb", False, "BCRA"),
+    ("inf_mes", "Inflación del último mes (INDEC)", "Inflación", "extra", "inf_mes", "%", 1, "pp", True, "IPC nacional"),
+    ("inf_esp12", "Inflación esperada 12 meses (REM)", "Inflación", "extra", "inf_esp12", "%", 1, "pp", True, "Relevamiento del BCRA"),
+    ("ust10", "Tesoro de EE.UU. a 10 años", "Mundo", "extra", "ust10", "%", 2, "pb", False, "Rendimiento"),
+    ("dxy", "Dólar global (DXY)", "Mundo", "extra", "dxy", "", 1, "pct", False, "Índice"),
+    ("soja", "Soja (Chicago)", "Mundo", "extra", "soja", "US$/tn", 0, "pct", False, "Contrato cercano"),
+    ("brent", "Petróleo Brent", "Mundo", "extra", "brent", "US$/barril", 1, "pct", False, "Contrato cercano"),
+]
+
+
+def serie(var) -> pd.Series:
+    _, _, _, origen, clave, *_ = var
+    s = _serie_vars(clave) if origen == "vars" else _serie_extra(clave)
+    if clave == "soja":                      # US¢/bushel -> US$/tonelada
+        s = s * 0.367437
+    return s
+
+
+def valor_en(s: pd.Series, fecha: pd.Timestamp):
+    s = s[s.index <= fecha]
+    return (s.index[-1], float(s.iloc[-1])) if len(s) else (None, None)
+
+
+def fecha_base() -> pd.Timestamp:
+    """Último día con precios de la curva (rueda cerrada)."""
+    h = pd.read_csv(DATOS / "historial.csv")
+    return pd.Timestamp(h.fecha_precio.max())
+
+
+# ---------------------------------------------------------------- hechos
+
+def _cambio(tipo: str, v: float, v0: float, dec: int, unidad: str) -> dict:
+    if tipo == "pct":
+        c = (v / v0 - 1) * 100
+        return {"cambio": round(c, 2), "cambio_txt": fsig(c, 1, "%")}
+    if tipo == "pp":
+        c = v - v0
+        return {"cambio": round(c, 2), "cambio_txt": fsig(c, dec, " pp")}
+    if tipo == "pb":                        # tasas en %: cambio en puntos básicos
+        c = (v - v0) * 100
+        return {"cambio": round(c), "cambio_txt": fsig(c, 0, " pb")}
+    if tipo == "pb_abs":                    # ya está en pb (EMBI)
+        c = v - v0
+        return {"cambio": round(c), "cambio_txt": fsig(c, 0, " pb"),
+                "cambio_pct": round((v / v0 - 1) * 100, 1), "cambio_pct_txt": fsig((v / v0 - 1) * 100, 1, "%")}
+    c = v - v0                              # absoluto (reservas, en US$ M)
+    return {"cambio": round(c), "cambio_txt": ("+" if c > 0 else "−") + "US$ " + fnum(abs(c), 0) + " M"}
+
+
+def _txt_valor(v: float, unidad: str, dec: int) -> str:
+    if unidad == "$":
+        return "$ " + fnum(v, dec)
+    if unidad == "%":
+        return fnum(v, dec) + "%"
+    if unidad == "pb":
+        return fnum(v, 0) + " pb"
+    if unidad == "US$ M":
+        return "US$ " + fnum(v, dec) + " M"
+    if unidad.startswith("US$/"):
+        return "US$ " + fnum(v, dec) + unidad[3:]
+    return fnum(v, dec)
+
+
+def hechos_variables(f: pd.Timestamp) -> list[dict]:
+    out = []
+    for var in VARIABLES:
+        vid, nombre, grupo, _, _, unidad, dec, tipo, mensual, nota = var
+        s = serie(var)
+        fe, v = valor_en(s, f)
+        if v is None:
+            continue
+        if mensual:
+            prev = s[s.index < fe]
+            fe0, v0 = (prev.index[-1], float(prev.iloc[-1])) if len(prev) else (None, None)
+            ref = f"{MESES_L[fe.month - 1]} vs. {MESES_L[fe0.month - 1]}" if fe0 is not None else ""
+        else:
+            fe0, v0 = valor_en(s, f - pd.Timedelta(days=7))
+            ref = f"{ffecha(fe)} vs. {ffecha(fe0)}" if fe0 is not None else ""
+        d = {"id": vid, "nombre": nombre, "grupo": grupo, "unidad": unidad, "nota": nota,
+             "fecha": fe.date().isoformat(), "valor": round(v, 4), "valor_txt": _txt_valor(v, unidad, dec),
+             "comparacion": ref, "mensual": mensual}
+        if v0 is not None:
+            d.update({"valor_anterior": round(v0, 4), "valor_anterior_txt": _txt_valor(v0, unidad, dec)})
+            d.update(_cambio(tipo, v, v0, dec, unidad))
+        hist = s[s.index > f - pd.Timedelta(days=400 if mensual else 120)]
+        hist = hist[hist.index <= f]
+        d["serie"] = [[i.date().isoformat(), round(float(x), 4)] for i, x in hist.items()]
+        # año (para contexto): máximo y mínimo de 12 meses
+        s12 = s[(s.index > f - pd.Timedelta(days=365)) & (s.index <= f)]
+        if len(s12) > 3:
+            d["max_12m_txt"], d["min_12m_txt"] = _txt_valor(s12.max(), unidad, dec), _txt_valor(s12.min(), unidad, dec)
+        out.append(d)
+    return out
+
+
+def _fecha_semana_antes(fechas: list[str], f: pd.Timestamp) -> str | None:
+    ant = [x for x in fechas if pd.Timestamp(x) <= f - pd.Timedelta(days=6)]
+    return max(ant) if ant else (min(fechas) if fechas and min(fechas) < f.date().isoformat() else None)
+
+
+NOMBRE_CURVA = {"pesos_fija": "Tasa fija (LECAP/BONCAP)", "cer": "CER (ajustan por inflación)",
+                "dolar_linked": "Dólar linked"}
+
+
+def hechos_curvas_pesos(f: pd.Timestamp) -> dict:
+    h = pd.read_csv(DATOS / "historial.csv")
+    h = h[h.curva.isin(NOMBRE_CURVA)]
+    hoy = f.date().isoformat()
+    f0 = _fecha_semana_antes(sorted(h.fecha_precio.unique()), f)
+    out = {"fecha": hoy, "fecha_anterior": f0, "comparacion": f"{ffecha(hoy)} vs. {ffecha(f0)}" if f0 else "", "curvas": []}
+    for c, nombre in NOMBRE_CURVA.items():
+        a = h[(h.curva == c) & (h.fecha_precio == hoy)].sort_values("md")
+        b = h[(h.curva == c) & (h.fecha_precio == f0)].set_index("ticker")
+        pts = []
+        for _, r in a.iterrows():
+            p = {"ticker": r.ticker, "md": round(r.md, 3), "tir": round(r.tir, 2), "tir_txt": fnum(r.tir, 2) + "%"}
+            if c == "pesos_fija":
+                tem = ((1 + r.tir / 100) ** (1 / 12) - 1) * 100
+                p.update({"tem": round(tem, 2), "tem_txt": fnum(tem, 2) + "%"})
+            if r.ticker in b.index:
+                d = (r.tir - b.loc[r.ticker, "tir"]) * 100
+                p.update({"cambio_pb": round(d), "cambio_txt": fsig(d, 0, " pb"), "tir_anterior": round(b.loc[r.ticker, "tir"], 2)})
+            pts.append(p)
+        cambios = [p["cambio_pb"] for p in pts if "cambio_pb" in p]
+        res = {"id": c, "nombre": nombre, "puntos": pts}
+        if cambios:
+            med = float(pd.Series(cambios).median())
+            res.update({"cambio_mediano_pb": round(med), "cambio_mediano_txt": fsig(med, 0, " pb")})
+            corto = [p["cambio_pb"] for p in pts if "cambio_pb" in p and p["md"] < 0.5]
+            largo = [p["cambio_pb"] for p in pts if "cambio_pb" in p and p["md"] >= 0.5]
+            if corto:
+                m = float(pd.Series(corto).median()); res.update({"cambio_corto_pb": round(m), "cambio_corto_txt": fsig(m, 0, " pb")})
+            if largo:
+                m = float(pd.Series(largo).median()); res.update({"cambio_largo_pb": round(m), "cambio_largo_txt": fsig(m, 0, " pb")})
+        out["curvas"].append(res)
+    return out
+
+
+def hechos_curva_usd(f: pd.Timestamp) -> dict:
+    d = pd.read_csv(DATOS / "dolares_historial.csv")
+    fechas = sorted(d.fecha.unique())
+    hoy = max([x for x in fechas if x <= f.date().isoformat()])
+    f0 = _fecha_semana_antes(fechas, pd.Timestamp(hoy))
+    a = d[d.fecha == hoy]
+    b = d[d.fecha == f0].set_index("ticker") if f0 else pd.DataFrame()
+    pts = []
+    for _, r in a.sort_values("md").iterrows():
+        p = {"ticker": r.ticker, "grupo": r.grupo, "md": round(r.md, 3), "tir": round(r.tir, 2),
+             "tir_txt": fnum(r.tir, 2) + "%", "precio": round(r.precio, 2), "precio_txt": "US$ " + fnum(r.precio, 2)}
+        if f0 and r.ticker in b.index:
+            p.update({"cambio_pb": round((r.tir - b.loc[r.ticker, "tir"]) * 100),
+                      "cambio_txt": fsig((r.tir - b.loc[r.ticker, "tir"]) * 100, 0, " pb"),
+                      "precio_cambio_pct": round((r.precio / b.loc[r.ticker, "precio"] - 1) * 100, 2),
+                      "precio_cambio_txt": fsig((r.precio / b.loc[r.ticker, "precio"] - 1) * 100, 1, "%")})
+        pts.append(p)
+    grupos = {}
+    for g in a.grupo.unique():
+        c = [p["cambio_pb"] for p in pts if p["grupo"] == g and "cambio_pb" in p]
+        ts = [p["tir"] for p in pts if p["grupo"] == g]
+        grupos[g] = {"tir_promedio_txt": fnum(sum(ts) / len(ts), 1) + "%",
+                     **({"cambio_mediano_txt": fsig(float(pd.Series(c).median()), 0, " pb"),
+                         "cambio_mediano_pb": round(float(pd.Series(c).median()))} if c else {})}
+    return {"fecha": hoy, "fecha_anterior": f0, "comparacion": f"{ffecha(hoy)} vs. {ffecha(f0)}" if f0 else "",
+            "puntos": pts, "grupos": grupos,
+            "nota": "TIR efectiva anual a precio cable (D × AL30C/AL30D). " +
+                    ("" if f0 else "Todavía no hay una semana de historia para comparar.")}
+
+
+def hechos_inflacion(f: pd.Timestamp) -> dict:
+    b = pd.read_csv(DATOS / "inflacion_bloques_historial.csv")
+    fechas = sorted(b.fecha_precio.unique())
+    hoy = max([x for x in fechas if x <= f.date().isoformat()])
+    f0 = _fecha_semana_antes(fechas, pd.Timestamp(hoy))
+    a = b[b.fecha_precio == hoy]
+    ant = b[b.fecha_precio == f0] if f0 else pd.DataFrame()
+    filas = []
+    for _, r in a.sort_values("desde").iterrows():
+        meses = json.loads(r.meses)
+        mes_ppal = max(meses, key=lambda m: m[1])[0]
+        p = {"desde": r.desde, "hasta": r.hasta, "periodo_txt": f"{ffecha(r.desde)} al {ffecha(r.hasta)}",
+             "mes_principal": fmes(mes_ppal + "-01"),
+             "mercado": round(r.mercado, 2), "mercado_txt": fnum(r.mercado, 1) + "%",
+             "rem": round(r.rem, 2), "rem_txt": fnum(r.rem, 1) + "%",
+             "diferencia_pp": round(r.mercado - r.rem, 2), "diferencia_txt": fsig(r.mercado - r.rem, 1, " pp"),
+             "banda_txt": f"{fnum(r.banda_min, 1)}% a {fnum(r.banda_max, 1)}%"}
+        if len(ant):
+            m = ant[(ant.desde == r.desde) & (ant.hasta == r.hasta)]
+            if len(m):
+                c = r.mercado - float(m.mercado.iloc[0])
+                p.update({"cambio_pp": round(c, 2), "cambio_txt": fsig(c, 1, " pp")})
+        filas.append(p)
+    # inflación acumulada que descuenta el mercado en el horizonte cubierto
+    return {"fecha": hoy, "fecha_anterior": f0, "comparacion": f"{ffecha(hoy)} vs. {ffecha(f0)}" if f0 else "", "rem_edicion": a.rem_edicion.iloc[0] if len(a) else None, "meses": filas,
+            "nota": "Inflación mensual que descuenta el mercado al comparar bonos a tasa fija contra bonos CER (breakeven), "
+                    "contra la mediana del REM del BCRA. La banda es el rango según qué par de bonos se use."}
+
+
+def hechos_dolar(f: pd.Timestamp) -> dict:
+    e = pd.read_csv(DATOS / "expectativas_historial.csv")
+    fechas = sorted(e.fecha_precio.unique())
+    hoy = max([x for x in fechas if x <= f.date().isoformat()])
+    f0 = _fecha_semana_antes(fechas, pd.Timestamp(hoy))
+    a = e[(e.fecha_precio == hoy) & e.tc_mercado.notna()]
+    ant = e[(e.fecha_precio == f0) & e.tc_mercado.notna()].set_index("ticker") if f0 else pd.DataFrame()
+    filas = []
+    a3500 = float(a.a3500_hoy.iloc[0]) if len(a) else None
+    for _, r in a.sort_values("vto").iterrows():
+        dev = (r.tc_mercado / r.a3500_hoy - 1) * 100
+        p = {"ticker": r.ticker, "vto": r.vto, "vto_txt": ffecha(r.vto, True), "mes": fmes(r.vto),
+             "tc_mercado": round(r.tc_mercado, 2), "tc_mercado_txt": "$ " + fnum(r.tc_mercado, 0),
+             "tc_rem": round(r.tc_rem, 2), "tc_rem_txt": "$ " + fnum(r.tc_rem, 0),
+             "devaluacion_pct": round(dev, 1), "devaluacion_txt": fnum(dev, 1) + "%",
+             "diferencia_rem_pct": round((r.tc_mercado / r.tc_rem - 1) * 100, 1),
+             "diferencia_rem_txt": fsig((r.tc_mercado / r.tc_rem - 1) * 100, 1, "%")}
+        if len(ant) and r.ticker in ant.index:
+            c = (r.tc_mercado / ant.loc[r.ticker, "tc_mercado"] - 1) * 100
+            p.update({"cambio_pct": round(c, 2), "cambio_txt": fsig(c, 1, "%"),
+                      "tc_anterior_txt": "$ " + fnum(ant.loc[r.ticker, "tc_mercado"], 0)})
+        filas.append(p)
+    return {"fecha": hoy, "fecha_anterior": f0, "comparacion": f"{ffecha(hoy)} vs. {ffecha(f0)}" if f0 else "", "a3500": a3500, "a3500_txt": "$ " + fnum(a3500, 2) if a3500 else None,
+            "vencimientos": filas,
+            "nota": "Dólar oficial (A3500) que descuenta el mercado al comparar LECAP/BONCAP contra dólar linked del mismo plazo, "
+                    "contra el que surge del REM."}
+
+
+def armar_hechos(f: pd.Timestamp | None = None) -> Path:
+    f = f or fecha_base()
+    h = {"fecha": f.date().isoformat(), "fecha_txt": f"{f.day} de {MESES_L[f.month - 1]} de {f.year}",
+         "semana_txt": f"semana al {f.day} de {MESES_L[f.month - 1]}",
+         "variables": hechos_variables(f), "curvas_pesos": hechos_curvas_pesos(f), "curva_usd": hechos_curva_usd(f),
+         "inflacion_descontada": hechos_inflacion(f), "dolar_descontado": hechos_dolar(f)}
+    SEM.mkdir(parents=True, exist_ok=True)
+    p = SEM / f"hechos_{h['fecha']}.json"
+    json.dump(h, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("hechos:", p)
+    return p
+
+
+# ---------------------------------------------------------------- verificación
+
+NUM = re.compile(r"(?<![\w/])[−-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?|(?<![\w/])[−-]?\d+(?:,\d+)?")
+
+
+def _a_float(t: str) -> tuple[float, int]:
+    t = t.replace("−", "-")
+    dec = len(t.split(",")[1]) if "," in t else 0
+    return float(t.replace(".", "").replace(",", ".")), dec
+
+
+def _permitidos(h) -> set[float]:
+    vals: set[float] = set()
+
+    def rec(x, clave=""):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k != "serie":
+                    rec(v, k)
+        elif isinstance(x, list):
+            for v in x:
+                rec(v, clave)
+        elif isinstance(x, (int, float)) and not isinstance(x, bool):
+            vals.add(abs(float(x)))
+        elif isinstance(x, str):
+            for m in NUM.finditer(x):
+                vals.add(abs(_a_float(m.group())[0]))
+            for m in re.finditer(r"\d{4}-\d{2}-\d{2}", x):
+                y, mo, d = m.group().split("-")
+                vals.update({float(y), float(int(mo)), float(int(d)), float(y[2:])})
+    rec(h)
+    return vals
+
+
+def verificar(fecha: str | None = None) -> dict:
+    fecha = fecha or fecha_base().date().isoformat()
+    h = json.load(open(SEM / f"hechos_{fecha}.json", encoding="utf-8"))
+    texto = (SEM / f"informe_{fecha}.md").read_text(encoding="utf-8")
+    ok_vals = _permitidos(h)
+    # números del texto, sin los de los tickers (GD30, S16L7...) ni los de la lista de fuentes
+    limpio = re.sub(r"\b[A-Z]{1,5}\d+[A-Z\d]*\b", " ", texto)
+    nums, malos = [], []
+    for m in NUM.finditer(limpio):
+        x, dec = _a_float(m.group())
+        tol = 0.5 * 10 ** (-dec) + 1e-9
+        bien = any(abs(abs(x) - a) <= tol for a in ok_vals)
+        nums.append(m.group())
+        if not bien:
+            ctx = limpio[max(0, m.start() - 40): m.end() + 20].replace("\n", " ")
+            malos.append({"numero": m.group(), "contexto": ctx})
+    res = {"fecha": fecha, "total": len(nums), "verificados": len(nums) - len(malos), "fallas": malos,
+           "ok": not malos and len(nums) > 0}
+    json.dump(res, open(SEM / f"verificacion_{fecha}.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print(f"verificación {fecha}: {res['verificados']}/{res['total']} números", "OK" if res["ok"] else "FALLA")
+    for x in malos:
+        print("  ✗", x["numero"], "→", x["contexto"])
+    return res
+
+
+# ---------------------------------------------------------------- gráficos SVG (sin librerías)
+
+PAL = {"tinta": "#14213d", "suave": "#5c6b80", "linea": "#e3e8ef", "azul": "#1d4ed8", "verde": "#0f9d76",
+       "rojo": "#d1435b", "naranja": "#e07b12", "violeta": "#7c3aed", "gris": "#9aa5b4", "fondo": "#f6f8fb"}
+
+
+def _escala(v0, v1, p0, p1):
+    if v1 == v0:
+        v1 = v0 + 1
+    return lambda v: p0 + (v - v0) / (v1 - v0) * (p1 - p0)
+
+
+def _ticks(a, b, n=5):
+    if b <= a:
+        b = a + 1
+    paso = (b - a) / n
+    mag = 10 ** math.floor(math.log10(paso))
+    paso = min([1, 2, 2.5, 5, 10], key=lambda k: abs(k * mag - paso)) * mag
+    t = math.ceil(a / paso) * paso
+    out = []
+    while t <= b + 1e-9:
+        out.append(round(t, 10))
+        t += paso
+    return out
+
+
+def sparkline(serie: list, color: str, w=150, h=40) -> str:
+    ys = [y for _, y in serie]
+    if len(ys) < 2:
+        return ""
+    sx, sy = _escala(0, len(ys) - 1, 2, w - 2), _escala(min(ys), max(ys), h - 4, 4)
+    pts = " ".join(f"{sx(i):.1f},{sy(y):.1f}" for i, y in enumerate(ys))
+    area = f"2,{h} " + pts + f" {w - 2},{h}"
+    return (f'<svg viewBox="0 0 {w} {h}" class="spark" preserveAspectRatio="none">'
+            f'<polygon points="{area}" fill="{color}" opacity=".08"/>'
+            f'<polyline points="{pts}" fill="none" stroke="{color}" stroke-width="1.6" stroke-linejoin="round"/>'
+            f'<circle cx="{sx(len(ys) - 1):.1f}" cy="{sy(ys[-1]):.1f}" r="2.4" fill="{color}"/></svg>')
+
+
+def grafico(series: list[dict], titulo_x: str, titulo_y: str, w=640, h=330, fmt_x=None, fmt_y=None,
+            x_min=None, y_min=None, barras=False) -> str:
+    """series: [{nombre, color, puntos:[(x,y,etiqueta)], tipo:'linea'|'puntos'|'hueco'|'barra'}]."""
+    fmt_x = fmt_x or (lambda v: fnum(v, 1))
+    fmt_y = fmt_y or (lambda v: fnum(v, 0))
+    xs = [p[0] for s in series for p in s["puntos"]]
+    ys = [p[1] for s in series for p in s["puntos"]]
+    if not xs:
+        return ""
+    x0, x1 = (x_min if x_min is not None else min(xs)), max(xs)
+    y0, y1 = (y_min if y_min is not None else min(ys)), max(ys)
+    pad = (y1 - y0) * 0.12 or 1
+    y0, y1 = y0 - (pad if y_min is None else 0), y1 + pad
+    px = (x1 - x0) * 0.04 or 0.5
+    x0, x1 = x0 - (px if x_min is None else 0), x1 + px
+    L, R, T, B = 56, 16, 14, 44
+    sx, sy = _escala(x0, x1, L, w - R), _escala(y0, y1, h - B, T)
+    o = [f'<svg viewBox="0 0 {w} {h}" class="graf" role="img">']
+    for t in _ticks(y0, y1):
+        o.append(f'<line x1="{L}" x2="{w - R}" y1="{sy(t):.1f}" y2="{sy(t):.1f}" stroke="{PAL["linea"]}"/>'
+                 f'<text x="{L - 8}" y="{sy(t) + 4:.1f}" text-anchor="end" class="eje">{fmt_y(t)}</text>')
+    if not barras:
+        for t in _ticks(x0, x1, 6):
+            o.append(f'<text x="{sx(t):.1f}" y="{h - B + 18}" text-anchor="middle" class="eje">{fmt_x(t)}</text>')
+    o.append(f'<text x="{(L + w - R) / 2}" y="{h - 6}" text-anchor="middle" class="eje-t">{titulo_x}</text>')
+    o.append(f'<text x="14" y="{(T + h - B) / 2}" text-anchor="middle" class="eje-t" '
+             f'transform="rotate(-90 14 {(T + h - B) / 2})">{titulo_y}</text>')
+    nb = sum(1 for s in series if s.get("tipo") == "barra")
+    ib = 0
+    for s in series:
+        c, tipo = s["color"], s.get("tipo", "linea")
+        pts = sorted(s["puntos"])
+        if tipo == "barra":
+            ancho = (sx(x0 + 1) - sx(x0)) * 0.7 / max(nb, 1)
+            for x, y, et in pts:
+                xx = sx(x) - ancho * nb / 2 + ancho * ib
+                o.append(f'<rect x="{xx:.1f}" y="{min(sy(y), sy(0)):.1f}" width="{ancho:.1f}" '
+                         f'height="{abs(sy(0) - sy(y)):.1f}" rx="3" fill="{c}"><title>{html.escape(et)}</title></rect>')
+            ib += 1
+            continue
+        if tipo in ("linea", "linea_punteada") and len(pts) > 1:
+            d = " ".join(f"{sx(x):.1f},{sy(y):.1f}" for x, y, _ in pts)
+            dash = ' stroke-dasharray="5 4"' if tipo == "linea_punteada" else ""
+            o.append(f'<polyline points="{d}" fill="none" stroke="{c}" stroke-width="2.2"{dash} stroke-linejoin="round"/>')
+        for x, y, et in pts:
+            if tipo == "hueco":
+                o.append(f'<circle cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="4" fill="#fff" stroke="{c}" stroke-width="1.5" opacity=".75">'
+                         f'<title>{html.escape(et)}</title></circle>')
+            else:
+                r = 4.6 if tipo == "puntos" else 3.2
+                o.append(f'<circle cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="{r}" fill="{c}"><title>{html.escape(et)}</title></circle>')
+            if s.get("rotulos"):
+                o.append(f'<text x="{sx(x):.1f}" y="{sy(y) - 8:.1f}" text-anchor="middle" class="rot">{html.escape(et.split(":")[0])}</text>')
+    if barras:
+        etiquetas = series[0].get("etiquetas_x", {})
+        for x, t in etiquetas.items():
+            o.append(f'<text x="{sx(x):.1f}" y="{h - B + 18}" text-anchor="middle" class="eje">{t}</text>')
+    o.append("</svg>")
+    ley = "".join(f'<span><i style="background:{s["color"]}{";border-radius:50%" if s.get("tipo") in ("puntos", "hueco") else ""}'
+                  f'{";background:#fff;border:1.5px solid " + s["color"] if s.get("tipo") == "hueco" else ""}"></i>{s["nombre"]}</span>'
+                  for s in series if s.get("nombre"))
+    return f'<div class="leyenda">{ley}</div>' + "".join(o)
+
+
+def graficos(h: dict) -> dict:
+    g = {}
+    cp = h["curvas_pesos"]
+    colores = {"pesos_fija": PAL["azul"], "cer": PAL["verde"], "dolar_linked": PAL["naranja"]}
+    for c in cp["curvas"]:
+        ser = [{"nombre": f"Hoy ({ffecha(cp['fecha'])})", "color": colores[c["id"]], "tipo": "linea",
+                "puntos": [(p["md"], p["tir"], f"{p['ticker']}: TIR {p['tir_txt']}" + (f" ({p['cambio_txt']} en la semana)" if "cambio_txt" in p else ""))
+                           for p in c["puntos"]]}]
+        if cp["fecha_anterior"]:
+            ser.append({"nombre": f"Semana anterior ({ffecha(cp['fecha_anterior'])})", "color": PAL["gris"], "tipo": "hueco",
+                        "puntos": [(p["md"], p["tir_anterior"], f"{p['ticker']}: {fnum(p['tir_anterior'], 2)}%")
+                                   for p in c["puntos"] if "tir_anterior" in p]})
+        g["curva_" + c["id"]] = grafico(ser, "Duración modificada (años)", "TIR (%)", fmt_y=lambda v: fnum(v, 0) + "%")
+    inf = h["inflacion_descontada"]["meses"]
+    et = {i: f["mes_principal"] for i, f in enumerate(inf)}
+    g["inflacion"] = grafico([
+        {"nombre": "Mercado (breakeven)", "color": PAL["azul"], "tipo": "barra", "etiquetas_x": et,
+         "puntos": [(i, f["mercado"], f"{f['periodo_txt']}: mercado {f['mercado_txt']} mensual") for i, f in enumerate(inf)]},
+        {"nombre": "REM del BCRA", "color": PAL["gris"], "tipo": "barra",
+         "puntos": [(i, f["rem"], f"{f['periodo_txt']}: REM {f['rem_txt']}") for i, f in enumerate(inf)]},
+    ], "Período (mes que más pesa)", "Inflación mensual (%)", fmt_y=lambda v: fnum(v, 1) + "%", y_min=0, barras=True)
+    dd = h["dolar_descontado"]
+    base = pd.Timestamp(h["fecha"])
+    meses = lambda v: (pd.Timestamp(v) - base).days / 30.4
+    ser = [{"nombre": "Mercado", "color": PAL["azul"], "tipo": "linea",
+            "puntos": [(meses(f["vto"]), f["tc_mercado"], f"{f['vto_txt']}: {f['tc_mercado_txt']} ({f['devaluacion_txt']} vs. hoy)") for f in dd["vencimientos"]]},
+           {"nombre": "REM", "color": PAL["gris"], "tipo": "linea_punteada",
+            "puntos": [(meses(f["vto"]), f["tc_rem"], f"{f['vto_txt']}: REM {f['tc_rem_txt']}") for f in dd["vencimientos"]]}]
+    if dd["a3500"]:
+        ser.append({"nombre": f"A3500 hoy ({dd['a3500_txt']})", "color": PAL["tinta"], "tipo": "puntos",
+                    "puntos": [(0, dd["a3500"], f"Hoy: {dd['a3500_txt']}")]})
+    g["dolar"] = grafico(ser, "Meses hasta el vencimiento", "Pesos por dólar", x_min=0,
+                         fmt_x=lambda v: fnum(v, 0), fmt_y=lambda v: "$" + fnum(v, 0))
+    cu = h["curva_usd"]
+    col_g = {"GD (ley NY)": PAL["rojo"], "AL/AE (ley arg.)": PAL["azul"], "AO/AN (ley arg.)": PAL["violeta"], "BOPREAL (BCRA)": PAL["verde"]}
+    ser = []
+    for gname, col in col_g.items():
+        pts = [(p["md"], p["tir"], f"{p['ticker']}: TIR {p['tir_txt']}, precio {p['precio_txt']}" + (f" ({p['cambio_txt']})" if "cambio_txt" in p else ""))
+               for p in cu["puntos"] if p["grupo"] == gname]
+        if pts:
+            ser.append({"nombre": gname, "color": col, "tipo": "linea", "puntos": pts, "rotulos": True})
+    g["usd"] = grafico(ser, "Duración modificada (años)", "TIR en dólares (%)", fmt_y=lambda v: fnum(v, 0) + "%")
+    return g
+
+
+# ---------------------------------------------------------------- texto del informe (markdown simple -> html)
+
+def md_a_html(md: str) -> tuple[str, str, str]:
+    """Devuelve (título, bajada, cuerpo html)."""
+    lineas = md.strip().splitlines()
+    titulo = bajada = ""
+    if lineas and lineas[0].startswith("# "):
+        titulo = lineas.pop(0)[2:].strip()
+    while lineas and not lineas[0].strip():
+        lineas.pop(0)
+    if lineas and lineas[0].startswith("> "):
+        bajada = lineas.pop(0)[2:].strip()
+
+    def inline(t):
+        t = html.escape(t)
+        t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+        return re.sub(r"(?<!\*)\*(?!\*)(.+?)\*", r"<i>\1</i>", t)
+    out, lista = [], False
+    for ln in lineas:
+        s = ln.strip()
+        if s.startswith("- "):
+            if not lista:
+                out.append("<ul>"); lista = True
+            out.append(f"<li>{inline(s[2:])}</li>")
+            continue
+        if lista:
+            out.append("</ul>"); lista = False
+        if s.startswith("## "):
+            out.append(f"<h3>{inline(s[3:])}</h3>")
+        elif s:
+            out.append(f"<p>{inline(s)}</p>")
+    if lista:
+        out.append("</ul>")
+    return titulo, inline(bajada), "\n".join(out)
+
+
+# ---------------------------------------------------------------- página
+
+CSS = """
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap');
+:root{--tinta:#14213d;--suave:#5c6b80;--linea:#e3e8ef;--fondo:#f6f8fb;--azul:#1d4ed8;--verde:#0f9d76;--rojo:#d1435b;--card:#fff}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:var(--tinta);background:var(--fondo);font-size:15px;line-height:1.55}
+a{color:var(--azul);text-decoration:none}a:hover{text-decoration:underline}
+.barra{position:sticky;top:0;z-index:9;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--linea)}
+.barra .in{max-width:1120px;margin:auto;display:flex;align-items:center;gap:26px;padding:12px 22px}
+.marca{font-weight:800;letter-spacing:-.02em;font-size:16px}.marca span{color:var(--azul)}
+.barra nav{display:flex;gap:18px;font-size:13.5px;font-weight:500}.barra nav a{color:var(--suave)}
+.barra .pdf{margin-left:auto;background:var(--tinta);color:#fff;padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600}
+.envoltura{max-width:1120px;margin:auto;padding:0 22px 60px}
+.hero{padding:44px 0 26px}
+.etiqueta{display:inline-flex;gap:8px;align-items:center;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--azul)}
+.hero h1{font-family:'Source Serif 4',Georgia,serif;font-weight:600;font-size:40px;line-height:1.15;letter-spacing:-.01em;margin:12px 0 12px;max-width:900px}
+.hero .bajada{font-size:18px;color:var(--suave);max-width:820px;margin:0}
+.sellos{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.sello{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--linea);border-radius:999px;padding:6px 13px;font-size:12.5px;color:var(--suave)}
+.sello b{color:var(--tinta)}.sello.ok{border-color:#bfe8da;background:#effaf6;color:#0b6b51}
+.grid2{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:26px;align-items:start}
+.card{background:var(--card);border:1px solid var(--linea);border-radius:14px;padding:24px 26px;box-shadow:0 1px 2px rgba(20,33,61,.04)}
+.informe{font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.7}
+.informe h3{font-family:Inter,sans-serif;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--azul);margin:26px 0 6px}
+.informe h3:first-child{margin-top:0}.informe p{margin:0 0 12px}.informe ul{padding-left:20px;margin:0 0 12px}.informe li{margin-bottom:6px}
+.lateral h4{margin:0 0 14px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--suave)}
+.clave{display:flex;justify-content:space-between;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--linea);gap:10px}
+.clave:last-child{border-bottom:0}.clave .n{font-size:13.5px;color:var(--suave)}.clave .v{font-weight:700;font-size:16px;white-space:nowrap}
+.clave .c{font-size:12.5px;font-weight:600;white-space:nowrap}
+.sube{color:var(--verde)}.baja{color:var(--rojo)}.igual{color:var(--suave)}
+section{scroll-margin-top:70px}
+.seccion-t{display:flex;align-items:baseline;justify-content:space-between;margin:46px 0 14px;gap:20px}
+.seccion-t h2{font-size:24px;letter-spacing:-.02em;margin:0}.seccion-t p{margin:0;color:var(--suave);font-size:14px;max-width:560px;text-align:right}
+.grupo-t{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--suave);font-weight:600;margin:22px 0 10px}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.tar{background:#fff;border:1px solid var(--linea);border-radius:12px;padding:16px 16px 10px}
+.tar .n{font-size:13px;color:var(--suave);font-weight:500;min-height:20px}
+.tar .v{font-size:24px;font-weight:700;letter-spacing:-.02em;margin:4px 0 0}
+.tar .c{font-size:12.5px;font-weight:600}.tar .r{font-size:11.5px;color:var(--gris,#9aa5b4);font-weight:400}
+.spark{width:100%;height:40px;margin-top:6px}
+.tar .pie{font-size:11px;color:#9aa5b4;display:flex;justify-content:space-between}
+.graf-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.graf-card h3{margin:0 0 2px;font-size:16px}.graf-card .sub{margin:0 0 10px;color:var(--suave);font-size:13.5px}
+.graf{width:100%;height:auto;display:block}
+.graf .eje{font-size:13px;fill:#7a889c}.graf .eje-t{font-size:12.5px;fill:#7a889c;font-weight:500}.graf .rot{font-size:11px;fill:#5c6b80}
+.graf circle,.graf rect{cursor:default}
+.leyenda{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--suave);margin-bottom:4px}
+.leyenda i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+table.t{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
+table.t th{text-align:left;font-weight:600;color:var(--suave);font-size:12px;border-bottom:1px solid var(--linea);padding:7px 6px}
+table.t td{padding:7px 6px;border-bottom:1px solid var(--linea)}table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums}
+details.mas{margin-top:10px}details.mas summary{cursor:pointer;color:var(--azul);font-size:13px;font-weight:600}
+.pasos{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.paso{background:#fff;border:1px solid var(--linea);border-radius:12px;padding:18px}
+.paso .k{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#e8efff;color:var(--azul);font-weight:700;font-size:13px}
+.paso h4{margin:10px 0 6px;font-size:15px}.paso p{margin:0;color:var(--suave);font-size:13.5px}
+.archivo a{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--linea);color:var(--tinta)}
+footer{color:var(--suave);font-size:12.5px;margin-top:40px;border-top:1px solid var(--linea);padding-top:18px}
+@media(max-width:900px){.grid2,.graf-grid,.pasos{grid-template-columns:1fr}.hero h1{font-size:30px}.barra nav{display:none}.seccion-t{display:block}.seccion-t p{text-align:left;margin-top:6px}}
+@media print{.barra,.no-print{display:none!important}body{background:#fff}.card,.tar{box-shadow:none}.graf-grid{grid-template-columns:1fr 1fr}
+ section{break-inside:avoid}.hero{padding-top:0}}
+"""
+
+
+def _clase(c: float | None, mejor_si_baja: bool = False) -> str:
+    if c is None or round(c, 2) == 0:
+        return "igual"
+    return "sube" if c > 0 else "baja"
+
+
+MEJOR_SI_BAJA = {"embi", "brecha"}   # en estas, que baje es una buena noticia: verde
+
+
+def _clase_var(v: dict) -> str:
+    k = _clase(v.get("cambio"))
+    if v["id"] in MEJOR_SI_BAJA and k != "igual":
+        return "baja" if k == "sube" else "sube"
+    return k
+
+
+def tarjeta(v: dict) -> str:
+    c = v.get("cambio")
+    k = _clase_var(v)
+    color = {"sube": PAL["verde"], "baja": PAL["rojo"], "igual": PAL["suave"]}[k]
+    cambio = (f'<span class="c {k}">{v["cambio_txt"]}</span> <span class="r">{html.escape(v["comparacion"])}</span>'
+              if "cambio_txt" in v else '<span class="r">sin dato anterior</span>')
+    rango = f'<span>12 m: {v.get("min_12m_txt", "")} – {v.get("max_12m_txt", "")}</span>' if v.get("max_12m_txt") else "<span></span>"
+    return (f'<div class="tar"><div class="n">{html.escape(v["nombre"])}</div><div class="v">{v["valor_txt"]}</div>'
+            f'<div>{cambio}</div>{sparkline(v["serie"], color)}<div class="pie">{rango}<span>{html.escape(v["nota"])}</span></div></div>')
+
+
+def tabla_inflacion(h):
+    filas = "".join(f'<tr><td>{f["periodo_txt"]}</td><td>{f["mes_principal"]}</td><td class="num">{f["mercado_txt"]}</td>'
+                    f'<td class="num">{f["rem_txt"]}</td><td class="num">{f["diferencia_txt"]}</td>'
+                    f'<td class="num">{f.get("cambio_txt", "–")}</td></tr>' for f in h["inflacion_descontada"]["meses"])
+    return ('<table class="t"><tr><th>Período</th><th>Mes</th><th class="num">Mercado</th><th class="num">REM</th>'
+            f'<th class="num">Diferencia</th><th class="num">Cambio en la semana</th></tr>{filas}</table>')
+
+
+def tabla_dolar(h):
+    filas = "".join(f'<tr><td>{f["vto_txt"]}</td><td>{f["ticker"]}</td><td class="num">{f["tc_mercado_txt"]}</td>'
+                    f'<td class="num">{f["devaluacion_txt"]}</td><td class="num">{f["tc_rem_txt"]}</td>'
+                    f'<td class="num">{f.get("cambio_txt", "–")}</td></tr>' for f in h["dolar_descontado"]["vencimientos"])
+    return ('<table class="t"><tr><th>Vencimiento</th><th>LECAP</th><th class="num">Mercado</th><th class="num">Devaluación vs. hoy</th>'
+            f'<th class="num">REM</th><th class="num">Cambio en la semana</th></tr>{filas}</table>')
+
+
+def tabla_curva(c):
+    extra = "<th class='num'>TEM</th>" if c["id"] == "pesos_fija" else ""
+    filas = "".join(f'<tr><td>{p["ticker"]}</td><td class="num">{fnum(p["md"], 2)}</td><td class="num">{p["tir_txt"]}</td>'
+                    + (f'<td class="num">{p["tem_txt"]}</td>' if c["id"] == "pesos_fija" else "")
+                    + f'<td class="num">{p.get("cambio_txt", "–")}</td></tr>' for p in c["puntos"])
+    return (f'<table class="t"><tr><th>Bono</th><th class="num">Duración</th><th class="num">TIR</th>{extra}'
+            f'<th class="num">Cambio en la semana</th></tr>{filas}</table>')
+
+
+def lateral(h: dict) -> str:
+    v = {x["id"]: x for x in h["variables"]}
+    items = []
+    for k in ["a3500", "ccl", "brecha", "embi", "caucion", "inf_mes"]:
+        if k in v:
+            x = v[k]
+            items.append(f'<div class="clave"><span class="n">{html.escape(x["nombre"])}</span><span class="v">{x["valor_txt"]}</span>'
+                         f'<span class="c {_clase_var(x)}">{x.get("cambio_txt", "")}</span></div>')
+    inf = h["inflacion_descontada"]["meses"]
+    if inf:
+        f = inf[0]
+        items.append(f'<div class="clave"><span class="n">Inflación que descuenta el mercado ({f["mes_principal"]})</span>'
+                     f'<span class="v">{f["mercado_txt"]}</span><span class="c igual">REM {f["rem_txt"]}</span></div>')
+    dd = h["dolar_descontado"]["vencimientos"]
+    if dd:
+        f = dd[-1]
+        items.append(f'<div class="clave"><span class="n">Dólar que descuenta el mercado ({f["mes"]})</span>'
+                     f'<span class="v">{f["tc_mercado_txt"]}</span><span class="c igual">REM {f["tc_rem_txt"]}</span></div>')
+    return f'<div class="card lateral"><h4>Los números de la semana</h4>{"".join(items)}</div>'
+
+
+def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
+    fecha = fecha or fecha_base().date().isoformat()
+    h = json.load(open(SEM / f"hechos_{fecha}.json", encoding="utf-8"))
+    ver = json.load(open(SEM / f"verificacion_{fecha}.json", encoding="utf-8"))
+    titulo, bajada, cuerpo = md_a_html((SEM / f"informe_{fecha}.md").read_text(encoding="utf-8"))
+    g = graficos(h)
+    grupos = []
+    for gr in ["Dólar", "Tasas en pesos", "Inflación", "Bonos y riesgo", "Mundo"]:
+        ts = "".join(tarjeta(x) for x in h["variables"] if x["grupo"] == gr)
+        if ts:
+            grupos.append(f'<div class="grupo-t">{gr}</div><div class="tarjetas">{ts}</div>')
+    curvas = h["curvas_pesos"]
+    cc = {c["id"]: c for c in curvas["curvas"]}
+
+    def gcard(clave, tit, sub, tabla=""):
+        mas = f'<details class="mas no-print"><summary>Ver la tabla</summary>{tabla}</details>' if tabla else ""
+        return f'<div class="card graf-card"><h3>{tit}</h3><p class="sub">{sub}</p>{g[clave]}{mas}</div>'
+
+    def sub_curva(c):
+        if "cambio_mediano_txt" not in c:
+            return "Tasa interna de retorno de cada bono según su duración."
+        return (f"En la semana la curva se movió {c['cambio_mediano_txt']} (mediana): "
+                f"tramo corto {c.get('cambio_corto_txt', '–')}, tramo largo {c.get('cambio_largo_txt', '–')}.")
+    archivo = sorted([p.stem.replace("informe_", "") for p in DOCS_SEM.glob("informe_*.html")] + [fecha], reverse=True)
+    archivo = "".join(f'<a href="semanal/informe_{f}.html"><span>Informe semanal al {ffecha(f, True)}</span><span>Ver →</span></a>'
+                      for f in dict.fromkeys(archivo))
+    sello_ver = (f'<span class="sello ok">✓ <b>{ver["verificados"]} de {ver["total"]}</b> números verificados contra los datos</span>'
+                 if ver["ok"] else f'<span class="sello">⚠ {ver["verificados"]} de {ver["total"]} números verificados</span>')
+    pdf = f"semanal/informe_{fecha}.pdf" if not para_pdf else "#"
+    pre = "../" if para_pdf else ""
+    return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Semanal de renta fija · {h['fecha_txt']}</title><meta name="description" content="{html.escape(titulo)}">
+<style>{CSS}</style></head><body>
+<header class="barra"><div class="in"><div class="marca">Semanal <span>Renta Fija</span> · Argentina</div>
+<nav><a href="#informe">Informe</a><a href="#tablero">Tablero</a><a href="#pesos">Curva en pesos</a><a href="#expectativas">Inflación y dólar</a>
+<a href="#dolares">Bonos en dólares</a><a href="#como">Cómo se hace</a></nav><a class="pdf" href="{pdf}">Descargar PDF</a></div></header>
+<main class="envoltura">
+<section class="hero" id="informe"><div class="etiqueta">Informe semanal · {h['semana_txt']}</div>
+<h1>{html.escape(titulo)}</h1><p class="bajada">{bajada}</p>
+<div class="sellos"><span class="sello">✎ Redactado por IA (Claude) a partir de los datos</span>{sello_ver}
+<span class="sello">Datos al <b>{h['fecha_txt']}</b></span></div></section>
+<div class="grid2"><article class="card informe">{cuerpo}</article>{lateral(h)}</div>
+
+<section id="tablero"><div class="seccion-t"><h2>Tablero</h2><p>Último dato, cambio contra la semana anterior (o el mes anterior en los datos mensuales) y los últimos 4 meses.</p></div>
+{''.join(grupos)}</section>
+
+<section id="pesos"><div class="seccion-t"><h2>Curva en pesos</h2><p>Tasa de cada bono del Tesoro según su plazo. Los círculos vacíos son la semana anterior.</p></div>
+<div class="graf-grid">
+{gcard('curva_pesos_fija', 'Tasa fija (LECAP y BONCAP)', sub_curva(cc['pesos_fija']), tabla_curva(cc['pesos_fija']))}
+{gcard('curva_cer', 'Bonos CER (ajustan por inflación)', sub_curva(cc['cer']) + ' TIR real.', tabla_curva(cc['cer']))}
+</div></section>
+
+<section id="expectativas"><div class="seccion-t"><h2>Qué descuenta el mercado</h2><p>Inflación y dólar implícitos en los precios de los bonos, comparados con el Relevamiento de Expectativas (REM) del BCRA.</p></div>
+<div class="graf-grid">
+{gcard('inflacion', 'Inflación mensual que descuenta el mercado', 'Comparando bonos a tasa fija contra bonos CER del mismo plazo (breakeven).', tabla_inflacion(h))}
+{gcard('dolar', 'Dólar oficial que descuenta el mercado', 'Comparando LECAP/BONCAP contra dólar linked del mismo vencimiento.', tabla_dolar(h))}
+</div></section>
+
+<section id="dolares"><div class="seccion-t"><h2>Bonos en dólares</h2><p>Rendimiento de los bonos soberanos y del BCRA según su duración, a precio cable.</p></div>
+<div class="graf-grid">{gcard('usd', 'Curva soberana en dólares', html.escape(h['curva_usd']['nota']))}
+{gcard('curva_dolar_linked', 'Dólar linked', sub_curva(cc['dolar_linked']) + ' TIR por encima de la devaluación.', tabla_curva(cc['dolar_linked']))}</div></section>
+
+<section id="como" class="no-print"><div class="seccion-t"><h2>Cómo se hace</h2><p>Automático, de punta a punta. La IA redacta; los números los calcula el programa y se controlan uno por uno.</p></div>
+<div class="pasos">
+<div class="paso"><span class="k">1</span><h4>Datos</h4><p>Todos los días, después del cierre, un programa baja precios de bonos, dólar, tasas, reservas y datos del BCRA, INDEC y mercados internacionales.</p></div>
+<div class="paso"><span class="k">2</span><h4>Cálculos</h4><p>Arma las curvas, la inflación y el dólar que descuenta el mercado (breakevens) y los compara con el REM y con la semana anterior.</p></div>
+<div class="paso"><span class="k">3</span><h4>Redacción con IA</h4><p>Cada viernes, Claude lee esos resultados y escribe el informe. Tiene prohibido calcular u opinar: solo describe lo que dicen los datos.</p></div>
+<div class="paso"><span class="k">4</span><h4>Verificación</h4><p>Un control automático busca cada número del texto en los datos. Si uno no coincide, el informe no se publica.</p></div>
+</div>
+<div class="grupo-t">Informes anteriores</div><div class="card archivo">{archivo}</div></section>
+<footer>Elaborado por <b>Zago Pereyra</b> · Economista (UCEMA) · Idóneo en Mercado de Capitales (CNV).
+Fuentes: BYMA y data912 (precios), BCRA (A3500, tasas, reservas, REM), INDEC, JP Morgan (EMBI), Departamento del Tesoro de EE.UU. y Yahoo Finance.
+Contenido informativo; no es una recomendación de inversión.</footer>
+</main></body></html>""".replace('href="semanal/', f'href="{pre}semanal/') if not para_pdf else _version_pdf(h, ver, titulo, bajada, cuerpo, g)
+
+
+def _version_pdf(h, ver, titulo, bajada, cuerpo, g) -> str:
+    """Versión para imprimir: 2-3 páginas A4, sin navegación."""
+    return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><style>{CSS}
+@page{{size:A4;margin:14mm 13mm}} body{{background:#fff;font-size:12.5px}} .informe{{font-size:13.5px;line-height:1.55}}
+.hero{{padding:0 0 10px}} .hero h1{{font-size:25px;margin:6px 0}} .hero .bajada{{font-size:14px}}
+.card{{padding:14px 16px;border-radius:10px}} .grid2{{grid-template-columns:1.6fr 1fr;gap:14px}} .graf-grid{{gap:12px;margin-top:12px}}
+.graf-card h3{{font-size:13px}} .graf-card .sub{{font-size:11px}} .leyenda{{font-size:10px}} .clave .v{{font-size:13px}} .clave{{padding:7px 0}}
+.encab{{display:flex;justify-content:space-between;border-bottom:2px solid var(--tinta);padding-bottom:6px;margin-bottom:14px;font-size:11px;color:var(--suave)}}
+.encab b{{color:var(--tinta);font-size:13px}} .sellos{{margin-top:8px}} .sello{{font-size:10.5px;padding:3px 9px}}
+.salto{{break-before:page}}</style></head><body><div class="envoltura" style="padding:0">
+<div class="encab"><b>Semanal de Renta Fija · Argentina</b><span>{h['fecha_txt']} · Zago Pereyra</span></div>
+<div class="hero"><h1>{html.escape(titulo)}</h1><p class="bajada">{bajada}</p>
+<div class="sellos"><span class="sello">Redactado por IA (Claude) a partir de los datos</span>
+<span class="sello ok">✓ {ver['verificados']} de {ver['total']} números verificados</span></div></div>
+<div class="grid2"><article class="card informe">{cuerpo}</article>{lateral(h)}</div>
+<div class="salto"></div>
+<div class="graf-grid">
+<div class="card graf-card"><h3>Curva a tasa fija</h3><p class="sub">TIR por duración; círculos vacíos: semana anterior.</p>{g['curva_pesos_fija']}</div>
+<div class="card graf-card"><h3>Curva CER</h3><p class="sub">TIR real por duración.</p>{g['curva_cer']}</div>
+<div class="card graf-card"><h3>Inflación que descuenta el mercado</h3><p class="sub">Mensual, mercado vs. REM.</p>{g['inflacion']}</div>
+<div class="card graf-card"><h3>Dólar que descuenta el mercado</h3><p class="sub">Por vencimiento, mercado vs. REM.</p>{g['dolar']}</div>
+<div class="card graf-card"><h3>Bonos en dólares</h3><p class="sub">TIR a precio cable.</p>{g['usd']}</div>
+<div class="card graf-card"><h3>Dólar linked</h3><p class="sub">TIR por duración.</p>{g['curva_dolar_linked']}</div>
+</div>
+<footer>Fuentes: BYMA, data912, BCRA, INDEC, JP Morgan, Tesoro de EE.UU., Yahoo Finance. Contenido informativo; no es recomendación de inversión.</footer>
+</div></body></html>"""
+
+
+def publicar_pagina(fecha: str | None = None) -> None:
+    fecha = fecha or fecha_base().date().isoformat()
+    ver = json.load(open(SEM / f"verificacion_{fecha}.json", encoding="utf-8"))
+    if not ver["ok"]:
+        print("No se publica: el informe tiene números que no están en los datos.")
+        sys.exit(2)
+    DOCS_SEM.mkdir(parents=True, exist_ok=True)
+    (DOCS / "semanal.html").write_text(armar_pagina(fecha), encoding="utf-8")
+    copia = armar_pagina(fecha).replace('href="semanal/', 'href="').replace('href="#', 'href="../semanal.html#')
+    (DOCS_SEM / f"informe_{fecha}.html").write_text(copia, encoding="utf-8")
+    imp = DOCS_SEM / f"_imprimir_{fecha}.html"
+    imp.write_text(armar_pagina(fecha, para_pdf=True), encoding="utf-8")
+    pdf = DOCS_SEM / f"informe_{fecha}.pdf"
+    if os.path.exists(EDGE):
+        subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                        f"--print-to-pdf={pdf}", imp.resolve().as_uri()], check=False, timeout=120,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    imp.unlink(missing_ok=True)
+    print("página:", DOCS / "semanal.html", "| pdf:", pdf if pdf.exists() else "NO (falta Edge)")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    paso = sys.argv[1] if len(sys.argv) > 1 else "hechos"
+    fecha = sys.argv[2] if len(sys.argv) > 2 else None
+    if paso == "hechos":
+        armar_hechos(pd.Timestamp(fecha) if fecha else None)
+    elif paso == "verificar":
+        sys.exit(0 if verificar(fecha)["ok"] else 1)
+    elif paso == "pagina":
+        publicar_pagina(fecha)
