@@ -690,8 +690,88 @@ def tabla_tipos(tipos: list[dict]) -> str:
             f'<th class="num">Excluidos</th></tr>{filas}</table>')
 
 
+def carry_pesos(h: dict) -> dict:
+    """Carry de la tasa fija: dólar oficial (A3500) al vencimiento que iguala el rendimiento de cada LECAP/BONCAP
+    (dólar de equilibrio = A3500 hoy x (1 + TIR) ^ (días/365)), contra el techo de la banda y el REM.
+    Si el dólar termina por debajo del de equilibrio, la LECAP le ganó al dólar."""
+    import pesos as P
+    import rem as R
+    dd = h["dolar_descontado"]
+    if not dd["vencimientos"] or not dd["a3500"]:
+        return {"filas": []}
+    hp = pd.read_csv(DATOS / "historial.csv")
+    hp = hp[(hp.curva == "pesos_fija") & (hp.fecha_precio == dd["fecha"])].set_index("ticker")
+    venc = [f for f in dd["vencimientos"] if f["ticker"] in hp.index]
+    if not venc:
+        return {"filas": []}
+    r = R.cargar()
+    techo = P.techo_banda((r or {}).get("total"), dt.date.fromisoformat(venc[-1]["vto"]))
+    filas = []
+    for f in venc:
+        x = hp.loc[f["ticker"]]
+        dias = (dt.date.fromisoformat(f["vto"]) - dt.date.fromisoformat(x.liquidacion)).days
+        if dias <= 0:
+            continue
+        rend = ((1 + x.tir / 100) ** (dias / 365) - 1) * 100
+        eq = dd["a3500"] * (1 + rend / 100)
+        t = P.valor_techo(techo, dt.date.fromisoformat(f["vto"]))
+        fila = {"ticker": f["ticker"], "vto": f["vto"], "vto_txt": f["vto_txt"], "dias": dias, "meses": dias / 30.4,
+                "tir": float(x.tir), "rend": rend, "equilibrio": eq, "rem": f["tc_rem"], "mercado": f["tc_mercado"],
+                "colchon_rem": (eq / f["tc_rem"] - 1) * 100}
+        if t:
+            fila.update({"techo": t, "colchon_techo": (eq / t - 1) * 100})
+        filas.append(fila)
+    return {"a3500": dd["a3500"], "fecha": dd["fecha"], "filas": filas,
+            "techo_publicado_hasta": ffecha(max(P.TECHO_PUBLICADO).isoformat(), True)}
+
+
+def grafico_carry(c: dict) -> str:
+    fs = c["filas"]
+    if not fs:
+        return ""
+    ser = [{"nombre": "Dólar de equilibrio (LECAP/BONCAP)", "color": PAL["azul"], "tipo": "linea",
+            "puntos": [(f["meses"], f["equilibrio"], f"{f['ticker']} ({f['vto_txt']}): rinde {fnum(f['rend'], 1)}% hasta el vencimiento; "
+                        f"le gana al dólar si el A3500 queda por debajo de $ {fnum(f['equilibrio'], 0)}") for f in fs]},
+           {"nombre": "REM", "color": PAL["gris"], "tipo": "linea_punteada",
+            "puntos": [(f["meses"], f["rem"], f"{f['vto_txt']}: REM $ {fnum(f['rem'], 0)}") for f in fs]}]
+    con_t = [f for f in fs if "techo" in f]
+    if con_t:
+        ser.append({"nombre": "Techo de la banda", "color": PAL["tinta"], "tipo": "linea_punteada",
+                    "puntos": [(f["meses"], f["techo"], f"{f['vto_txt']}: techo $ {fnum(f['techo'], 0)}") for f in con_t]})
+    ser.append({"nombre": f"A3500 hoy ($ {fnum(c['a3500'], 0)})", "color": PAL["tinta"], "tipo": "puntos",
+                "puntos": [(0, c["a3500"], f"Hoy: $ {fnum(c['a3500'], 2)}")]})
+    return grafico(ser, "Meses hasta el vencimiento", "Pesos por dólar", x_min=0,
+                   fmt_x=lambda v: fnum(v, 0), fmt_y=lambda v: "$" + fnum(v, 0))
+
+
+def tabla_carry(c: dict) -> str:
+    filas = "".join(
+        f'<tr><td>{f["ticker"]}</td><td>{f["vto_txt"]}</td><td class="num">{fnum(f["rend"], 1)}%</td>'
+        f'<td class="num">$ {fnum(f["equilibrio"], 0)}</td><td class="num">$ {fnum(f["rem"], 0)}</td>'
+        f'<td class="num">{fsig(f["colchon_rem"], 1, "%")}</td>'
+        f'<td class="num">{("$ " + fnum(f["techo"], 0)) if "techo" in f else "–"}</td>'
+        f'<td class="num">{fsig(f["colchon_techo"], 1, "%") if "techo" in f else "–"}</td></tr>' for f in c["filas"])
+    return ('<table class="t"><tr><th>Bono</th><th>Vence</th><th class="num">Rinde hasta el vto.</th><th class="num">Dólar de equilibrio</th>'
+            '<th class="num">REM</th><th class="num">Margen vs. REM</th><th class="num">Techo banda</th><th class="num">Margen vs. techo</th></tr>'
+            f'{filas}</table><p class="sub" style="margin-top:6px">Margen positivo: la LECAP le gana al dólar aunque el A3500 llegue a ese valor. '
+            f'Techo publicado por el BCRA hasta el {c.get("techo_publicado_hasta", "")}; después, proyectado con la inflación del REM.</p>')
+
+
+def sub_carry(c: dict) -> str:
+    fs = c["filas"]
+    if not fs:
+        return "Sin datos suficientes esta semana."
+    gana_techo = [f for f in fs if f.get("colchon_techo", -1) > 0]
+    con_t = [f for f in fs if "techo" in f]
+    txt = (f"Dólar oficial al vencimiento con el que cada LECAP/BONCAP empata contra el dólar (A3500 hoy × rendimiento hasta el vencimiento). "
+           f"Por debajo de la línea azul, el bono en pesos le gana al dólar. ")
+    if con_t:
+        txt += (f"{len(gana_techo)} de {len(con_t)} le ganan aunque el dólar llegue al techo de la banda.")
+    return txt
+
+
 def graficos(h: dict) -> dict:
-    g = {"tipos": grafico_tipos(retornos_tipos(h))}
+    g = {"tipos": grafico_tipos(retornos_tipos(h)), "carry": grafico_carry(carry_pesos(h))}
     cp = h["curvas_pesos"]
     colores = {"pesos_fija": PAL["azul"], "cer": PAL["verde"], "dolar_linked": PAL["naranja"]}
     for c in cp["curvas"]:
@@ -994,6 +1074,7 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <div class="graf-grid">
 {gcard('inflacion', 'Inflación de breakeven vs. REM', 'Inflación mensual que surge de comparar bonos a tasa fija contra CER. Los bonos CER ajustan con la inflación de dos meses antes: por eso la ventana de mediados de diciembre a mediados de enero mide la inflación de noviembre. Incluye una prima de riesgo: la diferencia con el REM no es solo expectativa.', tabla_inflacion(h))}
 {gcard('dolar', 'Dólar oficial que descuenta el mercado', 'Comparando LECAP/BONCAP contra dólar linked del mismo vencimiento.', tabla_dolar(h))}
+{gcard('carry', '¿Le gana la tasa fija al dólar? (carry)', sub_carry(carry_pesos(h)), tabla_carry(carry_pesos(h)))}
 </div></section>
 
 <section id="dolares"><div class="seccion-t"><h2>Bonos en dólares</h2><p>Rendimiento de los bonos soberanos y del BCRA según su duración, a precio cable.</p></div>
@@ -1027,7 +1108,7 @@ def _version_pdf(h, ver, titulo, bajada, cuerpo, g) -> str:
 .graf-card h3{{font-size:13px}} .graf-card .sub{{font-size:11px}} .leyenda{{font-size:10px}} .clave .v{{font-size:13px}} .clave{{padding:7px 0}}
 .encab{{display:flex;justify-content:space-between;border-bottom:2px solid var(--tinta);padding-bottom:6px;margin-bottom:14px;font-size:11px;color:var(--suave)}}
 .encab b{{color:var(--tinta);font-size:13px}} .sellos{{margin-top:8px}} .sello{{font-size:10.5px;padding:3px 9px}}
-.salto{{break-before:page}}</style></head><body><div class="envoltura" style="padding:0">
+.salto{{break-before:page}} .card{{break-inside:avoid}}</style></head><body><div class="envoltura" style="padding:0">
 <div class="encab"><b>Semanal de Renta Fija · Argentina</b><span>{h['fecha_txt']} · Zago Pereyra</span></div>
 <div class="hero"><h1>{html.escape(titulo)}</h1><p class="bajada">{bajada}</p>
 <div class="sellos"><span class="sello">Redactado por IA (Claude) a partir de los datos</span>
@@ -1040,6 +1121,7 @@ def _version_pdf(h, ver, titulo, bajada, cuerpo, g) -> str:
 <div class="card graf-card"><h3>Curva CER</h3><p class="sub">TIR real por duración.</p>{g['curva_cer']}</div>
 <div class="card graf-card"><h3>Inflación de breakeven</h3><p class="sub">Mensual, bonos vs. REM (incluye prima de riesgo).</p>{g['inflacion']}</div>
 <div class="card graf-card"><h3>Dólar que descuenta el mercado</h3><p class="sub">Por vencimiento, mercado vs. REM.</p>{g['dolar']}</div>
+<div class="card graf-card"><h3>¿Le gana la tasa fija al dólar?</h3><p class="sub">Dólar de equilibrio de cada LECAP vs. REM y techo de la banda.</p>{g['carry']}</div>
 <div class="card graf-card"><h3>Bonos en dólares</h3><p class="sub">TIR a precio cable.</p>{g['usd']}</div>
 <div class="card graf-card"><h3>Dólar linked</h3><p class="sub">TIR por duración.</p>{g['curva_dolar_linked']}</div>
 </div>
