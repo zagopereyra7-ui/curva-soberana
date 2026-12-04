@@ -794,16 +794,7 @@ def seccion_calculadoras(h: dict) -> str:
     d = datos_calculadoras(h)
     return """<section id="calculadoras" class="no-print"><div class="seccion-t"><h2>Calculadoras</h2>
 <p>Hacé tus propios números con los precios de esta semana. Todo se calcula en el navegador.</p></div>
-<div class="graf-grid">
-<div class="card calc"><h3>Si el riesgo país se mueve…</h3>
-<p class="sub">Cuánto gana o pierde en precio cada bono en dólares si su TIR se mueve lo mismo que el riesgo país.
-Riesgo país hoy: <b id="rp-hoy"></b>.</p>
-<div class="campos"><label>Movimiento <input id="rp-val" type="number" value="100" step="10"></label>
-<label>en <select id="rp-modo"><option value="pb">puntos básicos</option><option value="pct">% del riesgo país</option></select></label></div>
-<p class="resumen" id="rp-res"></p>
-<table class="t" id="rp-tabla"></table>
-<p class="sub">GD y AL: precio recalculado con todos sus flujos. Resto: aproximado con la duración.
-Supuesto: la TIR de cada bono se mueve igual que el riesgo país; en la práctica los bonos cortos suelen moverse más.</p></div>
+<div class="calc-grid">
 <div class="card calc"><h3>¿A cuánto tiene que estar el dólar?</h3>
 <p class="sub">Con una tasa en pesos hasta una fecha: el dólar máximo para que ganes en dólares (o lo que pidas).</p>
 <div class="campos"><label>Tasa <input id="ca-tasa" type="number" value="30" step="0.5"></label>
@@ -813,6 +804,15 @@ Supuesto: la TIR de cada bono se mueve igual que el riesgo país; en la práctic
 <label>Ganar en US$ <input id="ca-gan" type="number" value="0" step="0.5"> %</label></div>
 <p><button id="ca-lecap" type="button">Usar la tasa de la LECAP que vence más cerca de esa fecha</button></p>
 <p class="resumen" id="ca-res"></p></div>
+<div class="card calc"><h3>Si el riesgo país se mueve…</h3>
+<p class="sub">Cuánto gana o pierde en precio cada bono en dólares si su TIR se mueve lo mismo que el riesgo país.
+Riesgo país hoy: <b id="rp-hoy"></b>.</p>
+<div class="campos"><label>Movimiento <input id="rp-val" type="number" value="100" step="10"></label>
+<label>en <select id="rp-modo"><option value="pb">puntos básicos</option><option value="pct">% del riesgo país</option></select></label></div>
+<p class="resumen" id="rp-res"></p>
+<table class="t" id="rp-tabla"></table>
+<p class="sub">GD y AL: precio recalculado con todos sus flujos. Resto: aproximado con la duración.
+Supuesto: la TIR de cada bono se mueve igual que el riesgo país; en la práctica los bonos cortos suelen moverse más.</p></div>
 </div>
 <script>
 (()=>{const D=""" + json.dumps(d, ensure_ascii=False) + r""";
@@ -980,7 +980,7 @@ section{scroll-margin-top:70px}
 .graf{width:100%;height:auto;display:block}
 .graf .eje{font-size:13px;fill:#7a889c}.graf .eje-t{font-size:12.5px;fill:#7a889c;font-weight:500}.graf .rot{font-size:11px;fill:#5c6b80}
 .graf circle,.graf rect{cursor:default}
-.calc .campos{display:flex;flex-wrap:wrap;gap:10px 18px;margin:10px 0;font-size:13.5px;color:var(--suave)}.calc input,.calc select{font:inherit;padding:5px 8px;border:1px solid #d5dbe4;border-radius:7px;margin-left:6px;background:#fff;color:var(--tinta)}.calc input[type=number]{width:80px}.calc button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid #1d4ed8;background:#fff;color:#1d4ed8;cursor:pointer}.calc .resumen{font-size:15px;line-height:1.5;margin:10px 0;color:var(--tinta)}
+.calc .campos{display:flex;flex-wrap:wrap;gap:10px 18px;margin:10px 0;font-size:13.5px;color:var(--suave)}.calc input,.calc select{font:inherit;padding:5px 8px;border:1px solid #d5dbe4;border-radius:7px;margin-left:6px;background:#fff;color:var(--tinta)}.calc input[type=number]{width:80px}.calc button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid #1d4ed8;background:#fff;color:#1d4ed8;cursor:pointer}.calc-grid{display:grid;grid-template-columns:1fr;gap:18px}.calc td.num{white-space:nowrap}.calc .resumen{font-size:15px;line-height:1.5;margin:10px 0;color:var(--tinta)}
 .leyenda{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--suave);margin-bottom:4px}
 .leyenda i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 table.t{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
