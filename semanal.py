@@ -575,8 +575,77 @@ def grafico(series: list[dict], titulo_x: str, titulo_y: str, w=640, h=330, fmt_
     return f'<div class="leyenda">{ley}</div>' + "".join(o)
 
 
+def tipos_bonos(h: dict) -> list[dict]:
+    """Cambio de TIR en la semana (pb) de cada bono, agrupado por tipo. Mismo dato que las curvas."""
+    out = []
+    for c in h["curvas_pesos"]["curvas"]:
+        out.append({"tipo": c["nombre"], "bonos": [(p["ticker"], p["cambio_pb"]) for p in c["puntos"] if "cambio_pb" in p],
+                    "total": len(c["puntos"])})
+    cu = h["curva_usd"]
+    orden = ["GD (ley NY)", "AL/AE (ley arg.)", "AO/AN (ley arg.)", "BOPREAL (BCRA)"]
+    for gname in sorted(cu["grupos"], key=lambda g: orden.index(g) if g in orden else 99):
+        pts = [p for p in cu["puntos"] if p["grupo"] == gname]
+        out.append({"tipo": gname, "bonos": [(p["ticker"], p["cambio_pb"]) for p in pts if "cambio_pb" in p], "total": len(pts)})
+    for t in out:
+        if t["bonos"]:
+            t["mediana"] = round(float(pd.Series([v for _, v in t["bonos"]]).median()))
+    return out
+
+
+def grafico_tipos(tipos: list[dict], w=640) -> str:
+    """Una fila por tipo de bono; un punto por bono (cambio de TIR en la semana) y una raya con la mediana."""
+    con = [t for t in tipos if t["bonos"]]
+    sin = [t for t in tipos if not t["bonos"]]
+    if not con:
+        return ""
+    vals = [v for t in con for _, v in t["bonos"]]
+    lim = max(abs(min(vals)), abs(max(vals)), 10)
+    lim = _ticks(0, lim * 1.08, 4)[-1] if _ticks(0, lim * 1.08, 4)[-1] >= lim else lim * 1.1
+    L, R, T, fila = 150, 92, 10, 34
+    hgt = T + fila * len(con) + 40
+    sx = _escala(-lim, lim, L, w - R)
+    o = [f'<svg viewBox="0 0 {w} {hgt}" class="graf" role="img">']
+    for t in _ticks(-lim, lim, 6):
+        o.append(f'<line x1="{sx(t):.1f}" x2="{sx(t):.1f}" y1="{T}" y2="{T + fila * len(con)}" stroke="{PAL["linea"]}"'
+                 f'{" stroke-width=\"1.6\" stroke=\"" + PAL["gris"] + "\"" if t == 0 else ""}/>'
+                 f'<text x="{sx(t):.1f}" y="{T + fila * len(con) + 18}" text-anchor="middle" class="eje">{fsig(t, 0) if t else "0"}</text>')
+    o.append(f'<text x="{(L + w - R) / 2}" y="{hgt - 4}" text-anchor="middle" class="eje-t">'
+             f'Cambio de la TIR en la semana (puntos básicos) · ◀ bajó la tasa (subió el precio) · subió la tasa ▶</text>')
+    for i, t in enumerate(con):
+        y = T + fila * i + fila / 2
+        if i % 2 == 0:
+            o.append(f'<rect x="0" y="{T + fila * i}" width="{w}" height="{fila}" fill="{PAL["fondo"]}" opacity=".7"/>')
+        o.append(f'<text x="{L - 10}" y="{y + 4:.1f}" text-anchor="end" class="eje" style="fill:{PAL["tinta"]}">{html.escape(t["tipo"])}</text>')
+        for tk, v in t["bonos"]:
+            o.append(f'<circle cx="{sx(max(-lim, min(lim, v))):.1f}" cy="{y:.1f}" r="4.6" fill="{PAL["azul"]}" opacity=".55">'
+                     f'<title>{html.escape(tk)}: {fsig(v, 0, " pb")}</title></circle>')
+        m = t["mediana"]
+        o.append(f'<line x1="{sx(m):.1f}" x2="{sx(m):.1f}" y1="{y - 11:.1f}" y2="{y + 11:.1f}" stroke="{PAL["tinta"]}" stroke-width="2.6">'
+                 f'<title>Mediana {html.escape(t["tipo"])}: {fsig(m, 0, " pb")}</title></line>')
+        o.append(f'<text x="{w - R + 8}" y="{y + 4:.1f}" class="eje" style="fill:{PAL["tinta"]};font-weight:600">{fsig(m, 0, " pb")}</text>')
+    o.append("</svg>")
+    ley = (f'<div class="leyenda"><span><i style="background:{PAL["azul"]};opacity:.55;border-radius:50%"></i>Cada bono</span>'
+           f'<span><i style="background:{PAL["tinta"]};width:3px"></i>Mediana del tipo (número a la derecha)</span></div>')
+    nota = (f'<p class="sub" style="margin-top:6px">Sin semana anterior para comparar: {html.escape(", ".join(t["tipo"] for t in sin))}.</p>'
+            if sin else "")
+    return ley + "".join(o) + nota
+
+
+def tabla_tipos(tipos: list[dict]) -> str:
+    filas = ""
+    for t in tipos:
+        if not t["bonos"]:
+            filas += f'<tr><td>{html.escape(t["tipo"])}</td><td class="num">{t["total"]}</td><td class="num" colspan="3">sin semana anterior</td></tr>'
+            continue
+        hi, lo = max(t["bonos"], key=lambda b: b[1]), min(t["bonos"], key=lambda b: b[1])
+        filas += (f'<tr><td>{html.escape(t["tipo"])}</td><td class="num">{len(t["bonos"])}</td><td class="num">{fsig(t["mediana"], 0, " pb")}</td>'
+                  f'<td class="num">{hi[0]} {fsig(hi[1], 0, " pb")}</td><td class="num">{lo[0]} {fsig(lo[1], 0, " pb")}</td></tr>')
+    return ('<table class="t"><tr><th>Tipo</th><th class="num">Bonos</th><th class="num">Mediana</th>'
+            f'<th class="num">Más subió la tasa</th><th class="num">Más bajó la tasa</th></tr>{filas}</table>')
+
+
 def graficos(h: dict) -> dict:
-    g = {}
+    g = {"tipos": grafico_tipos(tipos_bonos(h))}
     cp = h["curvas_pesos"]
     colores = {"pesos_fija": PAL["azul"], "cer": PAL["verde"], "dolar_linked": PAL["naranja"]}
     for c in cp["curvas"]:
@@ -852,7 +921,7 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <title>Semanal de renta fija · {h['fecha_txt']}</title><meta name="description" content="{html.escape(titulo)}">
 <style>{CSS}</style></head><body>
 <header class="barra"><div class="in"><div class="marca">Semanal <span>Renta Fija</span> · Argentina</div>
-<nav><a href="#informe">Informe</a><a href="#tablero">Tablero</a><a href="#pesos">Curva en pesos</a><a href="#expectativas">Inflación y dólar</a>
+<nav><a href="#informe">Informe</a><a href="#tablero">Tablero</a><a href="#tipos">Por tipo</a><a href="#pesos">Curva en pesos</a><a href="#expectativas">Inflación y dólar</a>
 <a href="#dolares">Bonos en dólares</a><a href="#como">Cómo se hace</a></nav><a class="pdf" href="{pdf}">Descargar PDF</a></div></header>
 <main class="envoltura">
 <section class="hero" id="informe"><div class="etiqueta">Informe semanal · {h['semana_txt']}</div>
@@ -864,6 +933,10 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 
 <section id="tablero"><div class="seccion-t"><h2>Tablero</h2><p>Último dato, cambio contra la semana anterior (o el mes anterior en los datos mensuales) y los últimos 4 meses.</p></div>
 {''.join(grupos)}</section>
+
+<section id="tipos"><div class="seccion-t"><h2>Bonos por tipo</h2><p>Cómo se movió la tasa de cada bono en la semana, agrupado por tipo. Pasá el mouse por un punto para ver el bono.</p></div>
+{gcard('tipos', 'Cambio de la TIR en la semana, por tipo de bono', 'Un punto por bono; la raya es la mediana del tipo. A la izquierda del cero bajó la tasa (el bono subió de precio). En CER la TIR es real y en dólar linked, por encima de la devaluación.', tabla_tipos(tipos_bonos(h)))}
+</section>
 
 <section id="pesos"><div class="seccion-t"><h2>Curva en pesos</h2><p>Tasa de cada bono del Tesoro según su plazo. Los círculos vacíos son la semana anterior.</p></div>
 <div class="graf-grid">
@@ -915,6 +988,7 @@ def _version_pdf(h, ver, titulo, bajada, cuerpo, g) -> str:
 <span class="sello ok">✓ {ver['total']} datos citados, verificados en su contexto · {ver['controles_ok']} de {ver['controles_total']} controles de datos en orden</span></div></div>
 <div class="grid2"><article class="card informe">{cuerpo}</article>{lateral(h)}</div>
 <div class="salto"></div>
+<div class="card graf-card"><h3>Cambio de la TIR en la semana, por tipo de bono</h3><p class="sub">Un punto por bono; la raya es la mediana. Izquierda: bajó la tasa.</p>{g['tipos']}</div>
 <div class="graf-grid">
 <div class="card graf-card"><h3>Curva a tasa fija</h3><p class="sub">TIR por duración; círculos vacíos: semana anterior.</p>{g['curva_pesos_fija']}</div>
 <div class="card graf-card"><h3>Curva CER</h3><p class="sub">TIR real por duración.</p>{g['curva_cer']}</div>
