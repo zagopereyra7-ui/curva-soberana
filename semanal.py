@@ -304,7 +304,7 @@ def hechos_curva_usd(f: pd.Timestamp) -> dict:
                               "serie": [[k, round(float(v), 2)] for k, v in med.items()]})
     return {"fecha": hoy, "fecha_anterior": f0, "comparacion": f"{ffecha(hoy)} vs. {ffecha(f0)}" if f0 else "",
             "puntos": pts, "grupos": grupos,
-            "nota": "TIR efectiva anual a precio cable (D × AL30C/AL30D). " +
+            "nota": "TIR efectiva anual a precio cable (D × AL30C/AL30D); para pasarla a semestral, como Bloomberg: 2 × (√(1 + TIR) − 1). " +
                     ("" if f0 else "Todavía no hay una semana de historia para comparar.")}
 
 
@@ -808,7 +808,7 @@ def datos_calculadoras(h: dict) -> dict:
     """Datos para las calculadoras del navegador: bonos en dólares con sus flujos (GD/AL) y tasas de LECAP."""
     import calculos as C
     cu = h["curva_usd"]
-    liq = dt.date.fromisoformat(cu["fecha"]) + dt.timedelta(days=1)
+    liq = C.liquidacion_t1(dt.date.fromisoformat(cu["fecha"]))   # T+1 hábil, igual que la valuación diaria
     fam = json.loads((RAIZ / "bonos.json").read_text(encoding="utf-8"))["familias"]
     flujos = {}
     for f in fam.values():
@@ -861,8 +861,8 @@ function rp(){const v=+$('rp-val').value||0;const pb=$('rp-modo').value==='pct'?
   return {...b,r,tir2:b.tir+pb/100}});
  const ts=filas.map(f=>f.r).sort((a,b)=>a-b),med=ts[Math.floor(ts.length/2)];
  $('rp-res').innerHTML=`Riesgo país ${sg(pb,0)} pb (a ${nf((D.embi||0)+pb,0)} pb): la mitad de los bonos ${med<0?'pierde':'gana'} más de <b>${nf(Math.abs(med))}%</b>; el que más se mueve, ${nf(Math.max(...ts.map(Math.abs)))}%.`;
- $('rp-tabla').innerHTML='<tr><th>Bono</th><th>Tipo</th><th class="num">TIR hoy</th><th class="num">TIR nueva</th><th class="num">Precio hoy</th><th class="num">Ganás / perdés</th></tr>'+
-  filas.map(f=>`<tr><td>${f.tk}</td><td>${f.g}</td><td class="num">${nf(f.tir)}%</td><td class="num">${nf(f.tir2)}%</td><td class="num">US$ ${nf(f.precio,2)}</td><td class="num"><b>${sg(f.r)}%</b>${f.fl?'':' <span title="aproximado con la duración">≈</span>'}</td></tr>`).join('')}
+ $('rp-tabla').innerHTML='<tr><th>Bono</th><th>Tipo</th><th class="num">TIR hoy</th><th class="num" title="Equivalente semestral, como la muestran Bloomberg y las mesas">TIR hoy (semestral)</th><th class="num">TIR nueva</th><th class="num">Precio hoy</th><th class="num">Ganás / perdés</th></tr>'+
+  filas.map(f=>`<tr><td>${f.tk}</td><td>${f.g}</td><td class="num">${nf(f.tir)}%</td><td class="num">${nf(200*(Math.sqrt(1+f.tir/100)-1))}%</td><td class="num">${nf(f.tir2)}%</td><td class="num">US$ ${nf(f.precio,2)}</td><td class="num"><b>${sg(f.r)}%</b>${f.fl?'':' <span title="aproximado con la duración">≈</span>'}</td></tr>`).join('')}
 ['rp-val','rp-modo'].forEach(i=>$(i).addEventListener('input',rp));rp();
 const nombres={a3500:'Oficial (A3500)',mep:'MEP',ccl:'Contado con liqui'};
 $('ca-dolar').innerHTML=Object.entries(D.dolares).map(([k,v])=>`<option value="${k}">${nombres[k]} ($ ${nf(v,0)})</option>`).join('');
@@ -1203,6 +1203,20 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <div class="paso"><span class="k">3</span><h4>Redacción con IA</h4><p>Cada viernes, Claude lee esos resultados y escribe el informe. Tiene prohibido calcular u opinar: solo describe lo que dicen los datos.</p></div>
 <div class="paso"><span class="k">4</span><h4>Verificación</h4><p>Un control automático busca cada número del texto en los datos. Si uno no coincide, el informe no se publica.</p></div>
 </div>
+<div class="grupo-t" id="convenciones">Convenciones de cálculo</div>
+<div class="card"><table class="t">
+<tr><th>Qué</th><th>Cómo se calcula acá</th><th>Para comparar con otras fuentes</th></tr>
+<tr><td>TIR</td><td>Efectiva anual, todos los bonos: descuenta cada pago con (1 + TIR)<sup>días/365</sup>, días corridos.</td>
+<td>Bloomberg y las mesas muestran los bonos en dólares con TIR <b>semestral</b>: 2 × (√(1 + TIR) − 1). Un 15,35% efectivo es 14,8% semestral (unos 55 pb menos).</td></tr>
+<tr><td>LECAP / BONCAP</td><td>TIR efectiva anual sobre el valor al vencimiento.</td><td>TEM = (1 + TIR)<sup>30/365</sup> − 1; TNA = TEM × 12. Un 30% efectivo anual es 2,18% mensual y 26,2% TNA.</td></tr>
+<tr><td>CER</td><td>TIR real efectiva anual: capital ajustado por el CER de 10 días hábiles antes del pago.</td><td>Igual que las mesas.</td></tr>
+<tr><td>Dólar linked</td><td>TIR efectiva anual sobre el A3500 de 3 días hábiles antes del pago.</td><td>Igual que las mesas.</td></tr>
+<tr><td>Precio</td><td>Cierre de BYMA (vía data912), con intereses corridos (como se opera en Argentina), por 100 de valor nominal original.</td>
+<td>Bloomberg muestra el precio <b>limpio</b> (sin corridos): la diferencia son los intereses corridos.</td></tr>
+<tr><td>Bonos en dólares</td><td>Precio cable: especie D × (AL30C / AL30D). La TIR "MEP" de las calculadoras usa la especie D.</td><td>Las mesas del exterior usan precio cable.</td></tr>
+<tr><td>Liquidación</td><td>T+1 hábil (plazo estándar de BYMA desde 2024), sin feriados nacionales.</td><td>Contado inmediato (T+0) cambia levemente la TIR de las letras cortas.</td></tr>
+<tr><td>Duración</td><td>Modificada: Macaulay / (1 + TIR).</td><td>Bloomberg la divide por (1 + TIR semestral / 2): da más (con 15% de TIR, una duración de 4,6 acá es 4,9 en Bloomberg).</td></tr>
+</table></div>
 <div class="grupo-t" id="controles">Controles de los datos de esta semana</div>
 <div class="card"><p style="margin:0 0 8px;color:var(--suave);font-size:13.5px">Antes de que la IA lea los datos se controla que estén al día,
 que no tengan saltos raros, que el dólar coincida con otra fuente (argentinadatos.com) y que los datos sean coherentes entre sí.
