@@ -770,6 +770,84 @@ def sub_carry(c: dict) -> str:
     return txt
 
 
+def datos_calculadoras(h: dict) -> dict:
+    """Datos para las calculadoras del navegador: bonos en dólares con sus flujos (GD/AL) y tasas de LECAP."""
+    import calculos as C
+    cu = h["curva_usd"]
+    liq = dt.date.fromisoformat(cu["fecha"]) + dt.timedelta(days=1)
+    fam = json.loads((RAIZ / "bonos.json").read_text(encoding="utf-8"))["familias"]
+    flujos = {}
+    for f in fam.values():
+        fl = [[round((x.fecha_pago - liq).days / 365, 5), round(x.interes + x.amortizacion, 6)] for x in C.flujos(f) if x.fecha_pago > liq]
+        for tk in f["bonos"]:
+            flujos[tk] = fl
+    bonos = [{"tk": p["ticker"], "g": p["grupo"], "tir": p["tir"], "md": p["md"], "precio": p["precio"], "fl": flujos.get(p["ticker"])}
+             for p in cu["puntos"]]
+    v = {x["id"]: x for x in h["variables"]}
+    c = carry_pesos(h)
+    return {"fecha": h["fecha"], "embi": v.get("embi", {}).get("valor"), "bonos": bonos,
+            "dolares": {k: v[k]["valor"] for k in ("a3500", "mep", "ccl") if k in v},
+            "lecap": [{"tk": f["ticker"], "vto": f["vto"], "tir": f["tir"]} for f in c["filas"]]}
+
+
+def seccion_calculadoras(h: dict) -> str:
+    d = datos_calculadoras(h)
+    return """<section id="calculadoras" class="no-print"><div class="seccion-t"><h2>Calculadoras</h2>
+<p>Hacé tus propios números con los precios de esta semana. Todo se calcula en el navegador.</p></div>
+<div class="graf-grid">
+<div class="card calc"><h3>Si el riesgo país se mueve…</h3>
+<p class="sub">Cuánto gana o pierde en precio cada bono en dólares si su TIR se mueve lo mismo que el riesgo país.
+Riesgo país hoy: <b id="rp-hoy"></b>.</p>
+<div class="campos"><label>Movimiento <input id="rp-val" type="number" value="100" step="10"></label>
+<label>en <select id="rp-modo"><option value="pb">puntos básicos</option><option value="pct">% del riesgo país</option></select></label></div>
+<p class="resumen" id="rp-res"></p>
+<table class="t" id="rp-tabla"></table>
+<p class="sub">GD y AL: precio recalculado con todos sus flujos. Resto: aproximado con la duración.
+Supuesto: la TIR de cada bono se mueve igual que el riesgo país; en la práctica los bonos cortos suelen moverse más.</p></div>
+<div class="card calc"><h3>¿A cuánto tiene que estar el dólar?</h3>
+<p class="sub">Con una tasa en pesos hasta una fecha: el dólar máximo para que ganes en dólares (o lo que pidas).</p>
+<div class="campos"><label>Tasa <input id="ca-tasa" type="number" value="30" step="0.5"></label>
+<label>tipo <select id="ca-tipo"><option value="tna">TNA</option><option value="tem">TEM</option><option value="tea">TIR efectiva anual</option></select></label>
+<label>Hasta <input id="ca-fecha" type="date"></label>
+<label>Dólar <select id="ca-dolar"></select></label>
+<label>Ganar en US$ <input id="ca-gan" type="number" value="0" step="0.5"> %</label></div>
+<p><button id="ca-lecap" type="button">Usar la tasa de la LECAP que vence más cerca de esa fecha</button></p>
+<p class="resumen" id="ca-res"></p></div>
+</div>
+<script>
+(()=>{const D=""" + json.dumps(d, ensure_ascii=False) + r""";
+const nf=(v,d=1)=>v.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sg=(v,d=1)=>(v>0?'+':v<0?'−':'')+nf(Math.abs(v),d);
+const $=id=>document.getElementById(id);
+const P=(fl,y)=>fl.reduce((s,[t,c])=>s+c/Math.pow(1+y,t),0);
+$('rp-hoy').textContent=D.embi?nf(D.embi,0)+' pb':'s/d';
+function rp(){const v=+$('rp-val').value||0;const pb=$('rp-modo').value==='pct'?(D.embi||0)*v/100:v;const dy=pb/10000;
+ const filas=D.bonos.map(b=>{const y=b.tir/100;let r;
+  if(b.fl&&b.fl.length){r=(P(b.fl,y+dy)/P(b.fl,y)-1)*100}else{r=(-b.md*dy+0.5*b.md*b.md*dy*dy)*100}
+  return {...b,r,tir2:b.tir+pb/100}});
+ const ts=filas.map(f=>f.r).sort((a,b)=>a-b),med=ts[Math.floor(ts.length/2)];
+ $('rp-res').innerHTML=`Riesgo país ${sg(pb,0)} pb (a ${nf((D.embi||0)+pb,0)} pb): la mitad de los bonos ${med<0?'pierde':'gana'} más de <b>${nf(Math.abs(med))}%</b>; el que más se mueve, ${nf(Math.max(...ts.map(Math.abs)))}%.`;
+ $('rp-tabla').innerHTML='<tr><th>Bono</th><th>Tipo</th><th class="num">TIR hoy</th><th class="num">TIR nueva</th><th class="num">Precio hoy</th><th class="num">Ganás / perdés</th></tr>'+
+  filas.map(f=>`<tr><td>${f.tk}</td><td>${f.g}</td><td class="num">${nf(f.tir)}%</td><td class="num">${nf(f.tir2)}%</td><td class="num">US$ ${nf(f.precio,2)}</td><td class="num"><b>${sg(f.r)}%</b>${f.fl?'':' <span title="aproximado con la duración">≈</span>'}</td></tr>`).join('')}
+['rp-val','rp-modo'].forEach(i=>$(i).addEventListener('input',rp));rp();
+const nombres={a3500:'Oficial (A3500)',mep:'MEP',ccl:'Contado con liqui'};
+$('ca-dolar').innerHTML=Object.entries(D.dolares).map(([k,v])=>`<option value="${k}">${nombres[k]} ($ ${nf(v,0)})</option>`).join('');
+const hoy=new Date(D.fecha+'T12:00:00');const f0=new Date(hoy);f0.setMonth(f0.getMonth()+6);$('ca-fecha').value=f0.toISOString().slice(0,10);
+function ca(){const t=(+$('ca-tasa').value||0)/100,tipo=$('ca-tipo').value,fe=new Date($('ca-fecha').value+'T12:00:00');const dias=Math.round((fe-hoy)/864e5);
+ if(!(dias>0)){$('ca-res').textContent='Elegí una fecha posterior al '+hoy.toLocaleDateString('es-AR')+'.';return}
+ const r=tipo==='tna'?t*dias/365:tipo==='tem'?Math.pow(1+t,dias/30)-1:Math.pow(1+t,dias/365)-1;
+ const k=$('ca-dolar').value,d0=D.dolares[k],g=(+$('ca-gan').value||0)/100,eq=d0*(1+r)/(1+g);
+ $('ca-res').innerHTML=`En ${dias} días ganás <b>${nf(r*100)}%</b> en pesos. Para ${g?`ganar ${nf(g*100)}% en dólares`:'no perder contra el dólar'}, el ${nombres[k]} tiene que estar <b>por debajo de $ ${nf(eq,0)}</b> el ${fe.toLocaleDateString('es-AR')} (hoy $ ${nf(d0,0)}: ${eq>=d0?'puede subir hasta':'tiene que bajar'} ${nf(Math.abs(eq/d0-1)*100)}%).`}
+['ca-tasa','ca-tipo','ca-fecha','ca-dolar','ca-gan'].forEach(i=>$(i).addEventListener('input',ca));ca();
+$('ca-lecap').addEventListener('click',()=>{if(!D.lecap.length)return;const fe=new Date($('ca-fecha').value+'T12:00:00');
+ const l=D.lecap.reduce((a,b)=>Math.abs(new Date(b.vto)-fe)<Math.abs(new Date(a.vto)-fe)?b:a);
+ $('ca-tasa').value=l.tir.toFixed(2);$('ca-tipo').value='tea';$('ca-fecha').value=l.vto;ca();
+ $('ca-res').innerHTML+=` <span class="sub">(${l.tk}, vence el ${new Date(l.vto+'T12:00:00').toLocaleDateString('es-AR')})</span>`});
+})();
+</script></section>
+"""
+
+
 def graficos(h: dict) -> dict:
     g = {"tipos": grafico_tipos(retornos_tipos(h)), "carry": grafico_carry(carry_pesos(h))}
     cp = h["curvas_pesos"]
@@ -902,6 +980,7 @@ section{scroll-margin-top:70px}
 .graf{width:100%;height:auto;display:block}
 .graf .eje{font-size:13px;fill:#7a889c}.graf .eje-t{font-size:12.5px;fill:#7a889c;font-weight:500}.graf .rot{font-size:11px;fill:#5c6b80}
 .graf circle,.graf rect{cursor:default}
+.calc .campos{display:flex;flex-wrap:wrap;gap:10px 18px;margin:10px 0;font-size:13.5px;color:var(--suave)}.calc input,.calc select{font:inherit;padding:5px 8px;border:1px solid #d5dbe4;border-radius:7px;margin-left:6px;background:#fff;color:var(--tinta)}.calc input[type=number]{width:80px}.calc button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid #1d4ed8;background:#fff;color:#1d4ed8;cursor:pointer}.calc .resumen{font-size:15px;line-height:1.5;margin:10px 0;color:var(--tinta)}
 .leyenda{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--suave);margin-bottom:4px}
 .leyenda i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 table.t{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:8px}
@@ -1048,7 +1127,7 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <style>{CSS}</style></head><body>
 <header class="barra"><div class="in"><div class="marca">Semanal <span>Renta Fija</span> · Argentina</div>
 <nav><a href="#informe">Informe</a><a href="#tablero">Tablero</a><a href="#tipos">Por tipo</a><a href="#pesos">Curva en pesos</a><a href="#expectativas">Inflación y dólar</a>
-<a href="#dolares">Bonos en dólares</a><a href="#como">Cómo se hace</a></nav><a class="pdf" href="{pdf}">Descargar PDF</a></div></header>
+<a href="#dolares">Bonos en dólares</a><a href="#calculadoras">Calculadoras</a><a href="#como">Cómo se hace</a></nav><a class="pdf" href="{pdf}">Descargar PDF</a></div></header>
 <main class="envoltura">
 <section class="hero" id="informe"><div class="etiqueta">Informe semanal · {h['semana_txt']}</div>
 <h1>{html.escape(titulo)}</h1><p class="bajada">{bajada}</p>
@@ -1080,6 +1159,8 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <section id="dolares"><div class="seccion-t"><h2>Bonos en dólares</h2><p>Rendimiento de los bonos soberanos y del BCRA según su duración, a precio cable.</p></div>
 <div class="graf-grid">{gcard('usd', 'Curva soberana en dólares', html.escape(h['curva_usd']['nota']))}
 {gcard('curva_dolar_linked', 'Dólar linked', sub_curva(cc['dolar_linked']) + ' TIR por encima de la devaluación.', tabla_curva(cc['dolar_linked']))}</div></section>
+
+{seccion_calculadoras(h)}
 
 <section id="como" class="no-print"><div class="seccion-t"><h2>Cómo se hace</h2><p>Automático, de punta a punta. La IA redacta; los números los calcula el programa y se controlan uno por uno.</p></div>
 <div class="pasos">
