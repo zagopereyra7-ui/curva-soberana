@@ -580,6 +580,21 @@ CORTO_TIPO = {"Tasa fija (LECAP/BONCAP)": "Tasa fija", "CER (ajustan por inflaci
               "AO/AN (ley arg.)": "AO/AN (ley arg.)", "BOPREAL (BCRA)": "BOPREAL"}
 
 
+MIN_OPS_SEMANAL = 10    # igual que la página diaria (actualizar.MIN_OPERACIONES)
+
+
+def _liquidez(r: dict) -> str | None:
+    """'' si el bono tuvo liquidez ese día, el motivo si no, None si no hay dato (cierres anteriores al 04/12/2026)."""
+    ops, mot = r.get("ops"), r.get("motivo")   # el spread ya viene juzgado en "motivo" (puntas durante la rueda)
+    if isinstance(mot, str) and mot.startswith("Poca liquidez"):
+        return mot
+    if ops is None or (isinstance(ops, float) and math.isnan(ops)):
+        return None
+    if ops < MIN_OPS_SEMANAL:
+        return f"poca liquidez: {int(ops)} operaciones el {r.get('fecha_precio') or r.get('fecha')}"
+    return ""
+
+
 def retornos_tipos(h: dict) -> list[dict]:
     """Retorno en precio de cada bono en la semana, agrupado por tipo, en su moneda y en dólares (CCL).
     Controles: precio repetido (no operó) y precio que no coincide con el movimiento de la tasa
@@ -589,15 +604,21 @@ def retornos_tipos(h: dict) -> list[dict]:
     cp, cu = h["curvas_pesos"], h["curva_usd"]
 
     def armar(tipo, moneda, a, b):
-        t = {"tipo": tipo, "moneda": moneda, "bonos": [], "excluidos": [], "total": len(a)}
+        t = {"tipo": tipo, "moneda": moneda, "bonos": [], "excluidos": [], "total": len(a), "sin_liquidez": 0}
         for tk, r1 in a.items():
             if tk not in b:
                 continue
             r0 = b[tk]
             ret = (r1["precio"] / r0["precio"] - 1) * 100
             efecto = -r0["md"] * (r1["tir"] - r0["tir"])
+            liq = [_liquidez(r) for r in (r0, r1)]
+            if all(x is None for x in liq):
+                t["sin_liquidez"] += 1
+            poca = next((x for x in liq if x), None)
             if r1["precio"] == r0["precio"]:
                 t["excluidos"].append((tk, "precio repetido: no operó en una de las dos fechas"))
+            elif poca:
+                t["excluidos"].append((tk, poca))
             elif abs(ret - efecto) > UMBRAL_CUPON:
                 t["excluidos"].append((tk, f"el precio cambió {fsig(ret, 1, '%')} pero la tasa explica {fsig(efecto, 1, '%')}: "
                                            "posible pago de cupón o amortización"))
@@ -687,7 +708,20 @@ def tabla_tipos(tipos: list[dict]) -> str:
                   f'<td class="num">{exc or "–"}</td></tr>')
     return ('<table class="t"><tr><th>Tipo</th><th class="num">Bonos</th><th class="num">Mediana en su moneda</th>'
             '<th class="num">Mediana en US$ (CCL)</th><th class="num">Mejor</th><th class="num">Peor</th>'
-            f'<th class="num">Excluidos</th></tr>{filas}</table>')
+            f'<th class="num">Excluidos</th></tr>{filas}</table>' + nota_liquidez(tipos))
+
+
+def nota_liquidez(tipos: list[dict]) -> str:
+    usados = sum(len(t["bonos"]) for t in tipos)
+    sin = sum(t.get("sin_liquidez", 0) for t in tipos)
+    pocos = sum(1 for t in tipos for _, m in t["excluidos"] if m.startswith(("poca liquidez", "Poca liquidez")))
+    txt = (f"Filtro de liquidez: queda afuera el bono con menos de {MIN_OPS_SEMANAL} operaciones en el día o con mucha diferencia "
+           f"entre comprador y vendedor durante la rueda, en cualquiera de las dos fechas")
+    txt += f" ({pocos} esta semana). " if pocos else ". "
+    if sin:
+        txt += (f"{sin} de {usados + sum(len(t["excluidos"]) for t in tipos)} bonos comparados todavía no tienen el dato de liquidez guardado para estas fechas "
+                f"(se guarda desde el 4/12/2026); para esos solo rigen los controles de precio.")
+    return f'<p class="sub" style="margin-top:6px">{txt}</p>'
 
 
 def carry_pesos(h: dict) -> dict:

@@ -44,5 +44,19 @@ for texto, debe, que in PRUEBAS:
     bien = ok == debe
     mal += not bien
     print("✓" if bien else "✗", que, "→", "pasa" if ok else "frena")
+import semanal as S
+nan = float("nan")
+LIQ = [  # (fila del historial, ¿queda afuera?, qué prueba)
+    ({"ops": 3.0, "motivo": nan, "fecha_precio": "2026-12-04"}, True, "liquidez: menos de 10 operaciones"),
+    ({"ops": 250.0, "motivo": nan}, False, "liquidez: bono con operaciones suficientes"),
+    ({"ops": 250.0, "motivo": "Poca liquidez: 3.1% entre comprador y vendedor durante la rueda"}, True, "liquidez: spread ancho en la rueda"),
+    ({"ops": nan, "motivo": nan}, False, "liquidez: sin dato guardado no excluye"),
+]
+for fila, debe, que in LIQ:
+    fuera = bool(S._liquidez(fila))
+    bien = fuera == debe
+    mal += not bien
+    print("✓" if bien else "✗", que, "→", "afuera" if fuera else "adentro")
+PRUEBAS = PRUEBAS + LIQ
 print(f"{len(PRUEBAS) - mal}/{len(PRUEBAS)} pruebas bien")
 sys.exit(1 if mal else 0)

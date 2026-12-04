@@ -302,10 +302,12 @@ def main() -> None:
             previas = [r for r in previas if r[0] != cierre and not ((r[0], r[2]) in vistas or vistas.add((r[0], r[2])))]
         with hist.open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
-            w.writerow(["fecha_precio", "liquidacion", "ticker", "curva", "precio", "tir", "md"])
+            w.writerow(["fecha_precio", "liquidacion", "ticker", "curva", "precio", "tir", "md", "ops", "spread", "motivo"])
             w.writerows(previas)
             for x in filas:
-                w.writerow([cierre, liq.isoformat(), x["ticker"], x["curva"], x["precio"], round(x["tir"], 4), round(x["md"], 4)])
+                sp = x.get("spread")
+                w.writerow([cierre, liq.isoformat(), x["ticker"], x["curva"], x["precio"], round(x["tir"], 4), round(x["md"], 4),
+                            x.get("ops") if x.get("ops") is not None else "", "" if sp is None else round(sp, 3), x.get("motivo") or ""])
 
     uso = json.loads((BASE / "datos" / "lecturas" / "uso.json").read_text(encoding="utf-8"))
     for f in filas:

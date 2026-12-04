@@ -21,7 +21,7 @@ import rendimientos as R
 
 BASE = Path(__file__).parent
 ARCHIVO = BASE / "datos" / "dolares_historial.csv"
-CAMPOS = ["fecha", "ticker", "grupo", "precio", "tir", "md"]
+CAMPOS = ["fecha", "ticker", "grupo", "precio", "tir", "md", "ops", "spread"]   # ops/spread: los guarda dolares.py desde 04/12/2026
 
 
 def main() -> None:
@@ -55,7 +55,7 @@ def main() -> None:
                                    "precio": f"{r.precio:.4f}", "tir": f"{r.tir * 100:.4f}", "md": f"{r.duration_mod:.4f}"})
     todas = sorted(viejas + nuevas, key=lambda r: (r["fecha"], r["grupo"], r["ticker"]))
     with open(ARCHIVO, "w", encoding="utf-8", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=CAMPOS)
+        w = csv.DictWriter(fh, fieldnames=CAMPOS, restval="")
         w.writeheader()
         w.writerows(todas)
     print(f"días reconstruidos: {len({r['fecha'] for r in nuevas})} ({len(nuevas)} filas); "

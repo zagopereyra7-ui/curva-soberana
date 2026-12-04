@@ -232,9 +232,10 @@ def guardar_historial(cierre: str, filas: list[dict]) -> None:
         with open(HISTORIAL, encoding="utf-8") as fh:
             viejas = [r for r in csv.DictReader(fh) if r["fecha"] != cierre]
     nuevas = [{"fecha": cierre, "ticker": f["ticker"], "grupo": f["grupo"], "precio": f"{f['precio']:.4f}",
-               "tir": f"{f['tir']:.4f}", "md": f"{f['md']:.4f}"} for f in filas]
+               "tir": f"{f['tir']:.4f}", "md": f"{f['md']:.4f}", "ops": "" if f.get("ops") is None else f["ops"],
+               "spread": "" if f.get("spread") is None else f"{f['spread']:.3f}"} for f in filas]
     with open(HISTORIAL, "w", encoding="utf-8", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["fecha", "ticker", "grupo", "precio", "tir", "md"])
+        w = csv.DictWriter(fh, fieldnames=["fecha", "ticker", "grupo", "precio", "tir", "md", "ops", "spread"], restval="")
         w.writeheader()
         w.writerows(viejas + nuevas)
 
