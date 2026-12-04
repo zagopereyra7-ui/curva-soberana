@@ -57,6 +57,14 @@ for fila, debe, que in LIQ:
     bien = fuera == debe
     mal += not bien
     print("✓" if bien else "✗", que, "→", "afuera" if fuera else "adentro")
-PRUEBAS = PRUEBAS + LIQ
+lecaps = [(x / 20, 28 + x / 4, "") for x in range(2, 10)]
+CORTE = [
+    (len(S._tramos(lecaps + [(1.81, 31.9, "TY30P")])) == 2, "curva: un bono solo a 1,4 años de las LECAP queda aparte"),
+    (len(S._tramos(lecaps)) == 1, "curva: LECAP seguidas no se cortan"),
+]
+for bien, que in CORTE:
+    mal += not bien
+    print("✓" if bien else "✗", que)
+PRUEBAS = PRUEBAS + LIQ + CORTE
 print(f"{len(PRUEBAS) - mal}/{len(PRUEBAS)} pruebas bien")
 sys.exit(1 if mal else 0)

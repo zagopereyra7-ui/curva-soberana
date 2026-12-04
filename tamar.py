@@ -107,3 +107,27 @@ def calcular(filas: list[dict], titulos: dict, precios: dict, liq: date, cer: di
     return {"bonos": out, "tamar_hoy": serie[ult], "tamar_fecha": ult.isoformat(),
             "tamar_30d": sum(v for d, v in serie.items() if d > ult - timedelta(days=30)) /
                          max(1, sum(1 for d in serie if d > ult - timedelta(days=30)))}
+
+
+
+def guardar(cierre: str, tm: dict | None) -> None:
+    """Una fila por bono TAMAR y cierre (reemplaza la del mismo día): base del Semanal."""
+    import csv
+    from pathlib import Path
+    if not tm or not tm.get("bonos"):
+        return
+    arch = Path(__file__).parent / "datos" / "tamar_historial.csv"
+    campos = ["fecha", "ticker", "vto", "margen", "precio", "tasa_fija_pct", "tasa_fija_de", "indicativo",
+              "tamar_promedio_ventana", "tamar_futura", "tamar_hoy"]
+    viejas = []
+    if arch.exists():
+        with open(arch, encoding="utf-8") as fh:
+            viejas = [r for r in csv.DictReader(fh) if r["fecha"] != cierre]
+    nuevas = [{"fecha": cierre, "ticker": b["ticker"], "vto": b["vto"], "margen": b["margen"], "precio": round(b["precio"], 4),
+               "tasa_fija_pct": round(b["tasa_fija_pct"], 4), "tasa_fija_de": b["tasa_fija_de"], "indicativo": int(b["indicativo"]),
+               "tamar_promedio_ventana": round(b["tamar_promedio_ventana"], 4), "tamar_futura": round(b["tamar_futura"], 4),
+               "tamar_hoy": tm["tamar_hoy"]} for b in tm["bonos"]]
+    with open(arch, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=campos, restval="")
+        w.writeheader()
+        w.writerows(viejas + nuevas)

@@ -263,8 +263,11 @@ def hechos_curvas_pesos(f: pd.Timestamp) -> dict:
             largo = [p["cambio_pb"] for p in pts if "cambio_pb" in p and p["md"] >= 0.5]
             if corto:
                 m = float(pd.Series(corto).median()); res.update({"cambio_corto_pb": round(m), "cambio_corto_txt": fsig(m, 0, " pb")})
-            if largo:
+            if len(largo) >= MIN_BONOS_TRAMO:
                 m = float(pd.Series(largo).median()); res.update({"cambio_largo_pb": round(m), "cambio_largo_txt": fsig(m, 0, " pb")})
+            elif largo:   # uno o dos bonos no son un "tramo": se nombran
+                lp = [p for p in pts if "cambio_pb" in p and p["md"] >= 0.5]
+                res["largo_pocos_txt"] = " y ".join(f"{p['ticker']} {p['cambio_txt']}" for p in lp)
         out["curvas"].append(res)
     return out
 
@@ -571,7 +574,7 @@ def grafico(series: list[dict], titulo_x: str, titulo_y: str, w=640, h=330, fmt_
     o.append("</svg>")
     ley = "".join(f'<span><i style="background:{s["color"]}{";border-radius:50%" if s.get("tipo") in ("puntos", "hueco") else ""}'
                   f'{";background:#fff;border:1.5px solid " + s["color"] if s.get("tipo") == "hueco" else ""}"></i>{s["nombre"]}</span>'
-                  for s in series if s.get("nombre"))
+                  for s in {s["nombre"]: s for s in series if s.get("nombre")}.values())
     return f'<div class="leyenda">{ley}</div>' + "".join(o)
 
 
@@ -593,6 +596,9 @@ def _liquidez(r: dict) -> str | None:
     if ops < MIN_OPS_SEMANAL:
         return f"poca liquidez: {int(ops)} operaciones el {r.get('fecha_precio') or r.get('fecha')}"
     return ""
+
+
+MIN_BONOS_TRAMO = 3   # menos bonos que esto no son un tramo de la curva
 
 
 def retornos_tipos(h: dict) -> list[dict]:
@@ -882,14 +888,100 @@ $('ca-lecap').addEventListener('click',()=>{if(!D.lecap.length)return;const fe=n
 """
 
 
+def tasas_cortas(h: dict) -> dict:
+    """Tasas cortas en pesos en una misma convención (TNA a 30 días y TEA), y la TAMAR que esperan los bonos TAMAR."""
+    v = {x["id"]: x for x in h["variables"]}
+    tea_de_tna = lambda tna, d: ((1 + tna / 100 * d / 365) ** (365 / d) - 1) * 100
+    tna30_de_tea = lambda tea: ((1 + tea / 100) ** (30 / 365) - 1) * 365 / 30 * 100
+    filas = []
+    for k, nombre, plazo, d in (("caucion", "Caución", "1 día", 1), ("badlar", "BADLAR bancos privados", "30-35 días", 30),
+                                ("tamar", "TAMAR bancos privados", "30-44 días", 30)):
+        x = v.get(k)
+        if not x or x.get("valor") is None:
+            continue
+        tea = tea_de_tna(x["valor"], d)
+        filas.append({"nombre": nombre, "plazo": plazo, "publicada": f"{fnum(x['valor'], 2)}% TNA", "fecha": x["fecha"],
+                      "tna30": tna30_de_tea(tea), "tea": tea, "cambio": x.get("cambio_txt", "–") + " (TNA)"})
+    c = carry_pesos(h)
+    corta = next((f for f in c["filas"] if f["dias"] >= 20), None)
+    if corta:
+        cambio = "–"
+        cp = h["curvas_pesos"]
+        if cp.get("fecha_anterior"):
+            hp = pd.read_csv(DATOS / "historial.csv")
+            ant = hp[(hp.ticker == corta["ticker"]) & (hp.fecha_precio == cp["fecha_anterior"])]
+            if len(ant):
+                cambio = fsig((corta["tir"] - float(ant.tir.iloc[0])) * 100, 0, " pb") + " (TEA)"
+        filas.append({"nombre": f"LECAP más corta ({corta['ticker']})", "plazo": f"{corta['dias']} días",
+                      "publicada": f"{fnum(corta['tir'], 2)}% TEA", "fecha": c["fecha"], "tna30": tna30_de_tea(corta["tir"]),
+                      "tea": corta["tir"], "cambio": cambio})
+    tamar = []
+    arch = DATOS / "tamar_historial.csv"
+    if arch.exists():
+        t = pd.read_csv(arch)
+        f0 = pd.Timestamp(h["curvas_pesos"]["fecha"])
+        fechas = [f for f in sorted(t.fecha.unique()) if f0 - pd.Timedelta(days=4) <= pd.Timestamp(f) <= f0]
+        if fechas:
+            tamar = t[t.fecha == fechas[-1]].to_dict("records")
+    return {"filas": filas, "tamar": tamar}
+
+
+def tarjeta_tasas_cortas(h: dict) -> str:
+    t = tasas_cortas(h)
+    if not t["filas"]:
+        return ""
+    fs = {f["nombre"].split(" (")[0]: f for f in t["filas"]}
+    sub = "Cada tasa se publica en su propia convención; acá están todas pasadas a TNA a 30 días y a TEA para poder compararlas."
+    if "Caución" in fs and "LECAP más corta" in fs:
+        sub += f" La LECAP más corta rinde {fsig((fs['LECAP más corta']['tea'] - fs['Caución']['tea']) * 100, 0, ' pb')} de TEA contra la caución."
+    filas = "".join(f'<tr><td>{html.escape(f["nombre"])}</td><td>{f["plazo"]}</td><td class="num">{f["publicada"]}</td>'
+                    f'<td class="num"><b>{fnum(f["tna30"], 2)}%</b></td><td class="num">{fnum(f["tea"], 2)}%</td>'
+                    f'<td class="num">{f["cambio"]}</td><td>{ffecha(f["fecha"])}</td></tr>' for f in t["filas"])
+    tabla = ('<table class="t"><tr><th>Tasa</th><th>Plazo</th><th class="num">Como se publica</th><th class="num">TNA 30 días</th>'
+             f'<th class="num">TEA</th><th class="num">Cambio en la semana</th><th>Dato del</th></tr>{filas}</table>')
+    if t["tamar"]:
+        tf = "".join(f'<tr><td>{r["ticker"]}</td><td>{ffecha(r["vto"], True)}</td><td class="num">{fnum(r["margen"], 1)}%</td>'
+                     f'<td class="num">{fnum(r["tamar_futura"], 1)}%</td><td>{html.escape(str(r["tasa_fija_de"]))}'
+                     f'{" · <b>indicativo</b>" if int(r["indicativo"]) else ""}</td></tr>' for r in t["tamar"])
+        tabla += ('<h4 style="margin:16px 0 6px">TAMAR que esperan los bonos TAMAR</h4>'
+                  f'<p class="sub">TAMAR promedio (TNA) que el precio de cada bono descuenta para lo que falta hasta su vencimiento; '
+                  f'TAMAR de hoy: {fnum(t["tamar"][0]["tamar_hoy"], 2)}%. Los "indicativo" vencen después de la última LECAP y '
+                  f'comparan contra una tasa fija extrapolada: tomarlos con cuidado.</p>'
+                  '<table class="t"><tr><th>Bono</th><th>Vence</th><th class="num">Margen</th><th class="num">TAMAR esperada</th>'
+                  f'<th>Tasa fija de comparación</th></tr>{tf}</table>')
+    else:
+        tabla += '<p class="sub" style="margin-top:8px">TAMAR que esperan los bonos TAMAR: se guarda por bono desde el 4/12/2026; aparece desde el próximo informe.</p>'
+    tabla += '<p class="sub" style="margin-top:8px">Bonos duales (tasa fija / TAMAR): todavía no están cargados en el sistema.</p>'
+    return f'<div class="card" style="margin-top:18px"><h3>Tasas cortas en pesos, en la misma convención</h3><p class="sub">{sub}</p>{tabla}</div>'
+
+
+def _tramos(pts: list, minimo=0.5, veces=4.0) -> list[list]:
+    """Corta la curva donde hay un salto de duración sin bonos (más de `minimo` años y `veces` el salto típico):
+    unir con una línea continua sugiere tasas donde no hay ningún bono."""
+    if len(pts) < 3:
+        return [pts]
+    saltos = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]))
+    tipico = saltos[len(saltos) // 2]
+    out = [[pts[0]]]
+    for a, b in zip(pts, pts[1:]):
+        if b[0] - a[0] > max(minimo, veces * tipico):
+            out.append([])
+        out[-1].append(b)
+    return out
+
+
 def graficos(h: dict) -> dict:
     g = {"tipos": grafico_tipos(retornos_tipos(h)), "carry": grafico_carry(carry_pesos(h))}
     cp = h["curvas_pesos"]
     colores = {"pesos_fija": PAL["azul"], "cer": PAL["verde"], "dolar_linked": PAL["naranja"]}
     for c in cp["curvas"]:
-        ser = [{"nombre": f"Hoy ({ffecha(cp['fecha'])})", "color": colores[c["id"]], "tipo": "linea",
-                "puntos": [(p["md"], p["tir"], f"{p['ticker']}: TIR {p['tir_txt']}" + (f" ({p['cambio_txt']} en la semana)" if "cambio_txt" in p else ""))
-                           for p in c["puntos"]]}]
+        pts = sorted([(p["md"], p["tir"], f"{p['ticker']}: TIR {p['tir_txt']}" + (f" ({p['cambio_txt']} en la semana)" if "cambio_txt" in p else ""))
+                      for p in c["puntos"]])
+        tramos = _tramos(pts)
+        ser = [{"nombre": f"Hoy ({ffecha(cp['fecha'])})" if i == 0 else "", "color": colores[c["id"]], "tipo": "linea", "puntos": t}
+               for i, t in enumerate(tramos)]
+        for a, b in zip(tramos, tramos[1:]):
+            ser.append({"nombre": "Sin bonos en ese plazo", "color": colores[c["id"]], "tipo": "linea_punteada", "puntos": [a[-1], b[0]]})
         if cp["fecha_anterior"]:
             ser.append({"nombre": f"Semana anterior ({ffecha(cp['fecha_anterior'])})", "color": PAL["gris"], "tipo": "hueco",
                         "puntos": [(p["md"], p["tir_anterior"], f"{p['ticker']}: {fnum(p['tir_anterior'], 2)}%")
@@ -1147,8 +1239,16 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
     def sub_curva(c):
         if "cambio_mediano_txt" not in c:
             return "Tasa interna de retorno de cada bono según su duración."
+        n_largo = sum(1 for p in c["puntos"] if "cambio_pb" in p and p["md"] >= 0.5)
+        if n_largo >= MIN_BONOS_TRAMO:
+            largo = f"tramo largo {c.get('cambio_largo_txt', '–')}"
+        elif n_largo:
+            lp = [p for p in c["puntos"] if "cambio_pb" in p and p["md"] >= 0.5]
+            largo = ("único bono largo: " if len(lp) == 1 else "bonos largos: ") + " y ".join(f"{p['ticker']} {p['cambio_txt']}" for p in lp)
+        else:
+            largo = "sin bonos largos"
         return (f"En la semana la curva se movió {c['cambio_mediano_txt']} (mediana): "
-                f"tramo corto {c.get('cambio_corto_txt', '–')}, tramo largo {c.get('cambio_largo_txt', '–')}.")
+                f"tramo corto {c.get('cambio_corto_txt', '–')}; {largo}.")
     archivo = sorted([p.stem.replace("informe_", "") for p in DOCS_SEM.glob("informe_*.html")] + [fecha], reverse=True)
     archivo = "".join(f'<a href="semanal/informe_{f}.html"><span>Informe semanal al {ffecha(f, True)}</span><span>Ver →</span></a>'
                       for f in dict.fromkeys(archivo))
@@ -1181,7 +1281,8 @@ def armar_pagina(fecha: str | None = None, para_pdf: bool = False) -> str:
 <div class="graf-grid">
 {gcard('curva_pesos_fija', 'Tasa fija (LECAP y BONCAP)', sub_curva(cc['pesos_fija']), tabla_curva(cc['pesos_fija']))}
 {gcard('curva_cer', 'Bonos CER (ajustan por inflación)', sub_curva(cc['cer']) + ' TIR real.', tabla_curva(cc['cer']))}
-</div></section>
+</div>
+{tarjeta_tasas_cortas(h)}</section>
 
 <section id="expectativas"><div class="seccion-t"><h2>Qué descuenta el mercado</h2><p>Inflación y dólar implícitos en los precios de los bonos, comparados con el Relevamiento de Expectativas (REM) del BCRA.</p></div>
 <div class="graf-grid">
@@ -1254,6 +1355,7 @@ def _version_pdf(h, ver, titulo, bajada, cuerpo, g) -> str:
 <div class="card graf-card"><h3>Bonos en dólares</h3><p class="sub">TIR a precio cable.</p>{g['usd']}</div>
 <div class="card graf-card"><h3>Dólar linked</h3><p class="sub">TIR por duración.</p>{g['curva_dolar_linked']}</div>
 </div>
+{tarjeta_tasas_cortas(h)}
 <footer>Fuentes: BYMA, data912, BCRA, INDEC, JP Morgan, Tesoro de EE.UU., Yahoo Finance. Contenido informativo; no es recomendación de inversión.</footer>
 </div></body></html>"""
 

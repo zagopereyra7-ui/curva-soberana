@@ -39,7 +39,7 @@ VARIABLES = [
     ("pd_post", "Default por año en los 2 años después del cambio (ley arg.)", "%", "Riesgo 2027"),
     ("pd_post_ny", "Default por año en los 2 años después del cambio (ley NY)", "%", "Riesgo 2027"),
     ("pd_largo", "Default por año, tramo largo (ley arg.)", "%", "Riesgo 2027"),
-    ("tamar_esp", "TAMAR esperada, bono TAMAR más largo", "%", "Pesos"),
+    ("tamar_esp", "TAMAR esperada (bono TAMAR más largo con LECAP gemela)", "%", "Pesos"),
 ]
 COLS = ["fecha"] + [v[0] for v in VARIABLES]
 
@@ -202,7 +202,11 @@ def recolectar(d: dict, rp: dict | None, k: dict, salto: str, curva_usd: str, di
         for col, key in (("pd_actual", "antes"), ("pd_post", "despues"), ("pd_post_ny", "despues_ny"), ("pd_largo", "largo")):
             v[col] = None if di_res.get(key) is None else di_res[key] * 100
     if tm and tm.get("bonos"):
-        v["tamar_esp"] = max(tm["bonos"], key=lambda b: b["vto"])["tamar_futura"]
+        # Desde 04/12/2026: el bono más largo CON LECAP de comparación real. Los que vencen después de la última LECAP
+        # usan una tasa fija extrapolada (indicativo) y daban ~8 pp menos que el resto.
+        firmes = [b for b in tm["bonos"] if not b.get("indicativo")]
+        if firmes:
+            v["tamar_esp"] = max(firmes, key=lambda b: b["vto"])["tamar_futura"]
     try:
         import instrumentos as I
         c = I.serie_bcra(150, DESDE_RELLENO, date.today().isoformat())

@@ -289,6 +289,11 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001  (la TAMAR no debe tirar abajo la página)
         print("TAMAR: no se pudo calcular:", e)
         tm = None
+    if guardar and tm:
+        try:
+            TM.guardar(cierre, tm)
+        except Exception as e:  # noqa: BLE001
+            print("TAMAR: no se pudo guardar el historial:", e)
 
     (BASE / "datos").mkdir(exist_ok=True)
     # historial: una foto por fecha de precios (si se corre dos veces el mismo día, se reemplaza)
