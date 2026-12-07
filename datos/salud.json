@@ -1,11 +1,11 @@
 {
- "fecha": "2026-12-04",
- "hora": "20:22",
+ "fecha": "2026-12-07",
+ "hora": "20:29",
  "rueda": "2026-12-04",
  "controles": [
   {
    "fuente": "Precios de bonos (data912)",
-   "dato": "2026-12-04",
+   "dato": "2026-12-07",
    "atraso_ruedas": 0,
    "tolerancia": 1,
    "que": "historial de cierres",
@@ -13,15 +13,15 @@
   },
   {
    "fuente": "Riesgo país (EMBI)",
-   "dato": "2026-12-03",
-   "atraso_ruedas": 1,
+   "dato": "2026-12-04",
+   "atraso_ruedas": 0,
    "tolerancia": 3,
    "que": "argentinadatos.com",
    "ok": true
   },
   {
    "fuente": "Mercados globales (Yahoo)",
-   "dato": "2026-12-04",
+   "dato": "2026-12-07",
    "atraso_ruedas": 0,
    "tolerancia": 7,
    "que": "tasa 10 años EE.UU., soja, Brent",
@@ -29,7 +29,7 @@
   },
   {
    "fuente": "30 más operados",
-   "dato": "2026-12-04",
+   "dato": "2026-12-07",
    "atraso_ruedas": 0,
    "tolerancia": 1,
    "que": "comparador",
@@ -37,7 +37,7 @@
   },
   {
    "fuente": "Histórico de variables",
-   "dato": "2026-12-04",
+   "dato": "2026-12-07",
    "atraso_ruedas": 0,
    "tolerancia": 1,
    "que": "datos/variables_historial.csv",
