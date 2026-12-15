@@ -110,5 +110,27 @@
   "precio_corte": null,
   "tirea_pct": 34.49,
   "fuente": "reglas"
+ },
+ "S16A7": {
+  "nombre": "LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 16 DE ABRIL DE 2027",
+  "ticker": "S16A7",
+  "fecha_vencimiento": "2027-04-16",
+  "es_nuevo": true,
+  "tem_capitalizacion_pct": 2.36,
+  "tasa_cupon_pct": null,
+  "precio_corte": null,
+  "tirea_pct": 32.3,
+  "fuente": "reglas"
+ },
+ "S31G7": {
+  "nombre": "LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 31 DE AGOSTO DE 2027",
+  "ticker": "S31G7",
+  "fecha_vencimiento": "2027-08-31",
+  "es_nuevo": true,
+  "tem_capitalizacion_pct": 2.6,
+  "tasa_cupon_pct": null,
+  "precio_corte": null,
+  "tirea_pct": 36.07,
+  "fuente": "reglas"
  }
 }

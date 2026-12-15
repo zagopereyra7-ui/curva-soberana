@@ -12,13 +12,16 @@ D10Y7;letra_dolar_linked;2027-05-10;ok;2027-05-10;344429;Letra del Tesoro Nacion
 D12M7;letra_dolar_linked;2027-03-12;ok;2027-03-12;reglas:resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-18.txt;Letra del tesoro nacional vinculada al dólar estadounidense cero cupón con vencimiento 12 de marzo de 2027
 D15E7;letra_dolar_linked;2027-01-15;ok;2027-01-15;345289;Letra del Tesoro Nacional vinculada al dólar estadounidense cero cupón con vencimiento 15 de enero de 2027
 D29E7;letra_dolar_linked;2027-01-29;ok;2027-01-29;reglas:resultado-de-la-licitacion-para-la-conversion-de-la-lelink-d30n6-en-el-marco-del-articulo.txt;Letra del tesoro nacional vinculada al dólar estadounidense cero cupón con vencimiento 29 de enero de 2027
+D30N7;letra_dolar_linked;2027-11-30;ok;2027-11-30;reglas:resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-19.txt;Letra del tesoro nacional vinculada al dólar estadounidense cero cupón con vencimiento 30 de noviembre de 2027
 D31M7;letra_dolar_linked;2027-03-31;ok;2027-03-31;342495;Letra del Tesoro Nacional vinculada al dólar estadounidense cero cupón con vencimiento 31 de marzo de 2027
 M10Y7;tamar;2027-05-10;sin_titulo;;;
 M30A7;tamar;2027-04-30;ok;2027-04-30;350246;Letra del Tesoro Nacional en pesos a tasa TAMAR con vencimiento 30 de abril de 2027
+S16A7;letra_capitalizable_pesos;2027-04-16;ok;2027-04-16;reglas:resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-19.txt;Letra del tesoro nacional capitalizable en pesos con vencimiento 16 de abril de 2027
 S16F7;letra_capitalizable_pesos;2027-02-16;ok;2027-02-16;reglas:resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-18.txt;Letra del tesoro nacional capitalizable en pesos con vencimiento 16 de febrero de 2027
 S16L7;letra_capitalizable_pesos;2027-07-16;ok;2027-07-16;reglas:resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-18.txt;Letra del tesoro nacional capitalizable en pesos con vencimiento 16 de julio de 2027
 S26F7;letra_capitalizable_pesos;2027-02-26;ok;2027-02-26;349884;Letra del Tesoro Nacional capitalizable en pesos vencimiento 26 de febrero de 2027
 S29E7;letra_capitalizable_pesos;2027-01-29;ok;2027-01-29;346534;Letra del Tesoro Nacional capitalizable en pesos vencimiento 29 de enero de 2027
+S31G7;letra_capitalizable_pesos;2027-08-31;ok;2027-08-31;reglas:resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-19.txt;Letra del tesoro nacional capitalizable en pesos con vencimiento 31 de agosto de 2027
 T15E7;bono_capitalizable_pesos;2027-01-15;ok;2027-01-15;320419;Bono del Tesoro Nacional capitalizable en pesos con vencimiento 15 de enero de 2027
 T30A7;bono_capitalizable_pesos;2027-04-30;ok;2027-04-30;333666;Bono del Tesoro Nacional Capitalizable en pesos con vencimiento 30 de abril de 2027
 T30J7;bono_capitalizable_pesos;2027-06-30;ok;2027-06-30;337474;Bono del Tesoro Nacional Capitalizable en pesos con vencimiento 30 de junio de 2027
@@ -43,7 +46,6 @@ TZVD8;bono_dolar_linked;2028-12;ok;2028-12-15;343013;Bono del Tesoro Nacional vi
 TZX27;bono_cer;2027-06;ok;2027-06-30;302229;Bono del Tesoro Nacional en pesos cero cupón con ajuste por CER vencimiento 30 de junio de 2027
 TZX28;bono_cer;2028-06;ok;2028-06-30;302229;Bono del Tesoro Nacional en pesos cero cupón con ajuste por CER vencimiento 30 de junio de 2028
 TZXA7;bono_cer;2027-04;ok;2027-04-30;335067;Bono del Tesoro Nacional en pesos cero cupón con ajuste por CER vencimiento 30 de abril de 2027
-TZXD6;bono_cer;2026-12;ok;2026-12-15;304701;Bono del Tesoro Nacional en pesos cero cupón con ajuste por CER vencimiento 15 de diciembre de 2026
 TZXD7;bono_cer;2027-12;ok;2027-12-15;304701;Bono del Tesoro Nacional en pesos cero cupón con ajuste por CER vencimiento 15 de diciembre de 2027
 TZXD8;bono_cer;2028-12;ok;2028-12-15;343851;Bono del Tesoro Nacional en pesos cero cupón con ajuste por CER vencimiento 15 de diciembre de 2028
 TZXM7;bono_cer;2027-03;ok;2027-03-31;307639;Bono del Tesoro Nacional en pesos cero cupón con ajuste por CER vencimiento 31 de marzo de 2027
