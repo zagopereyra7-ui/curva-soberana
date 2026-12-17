@@ -29,10 +29,12 @@ def paso(nombre: str, fn, registro: list[str]) -> None:
         fn()
         registro.append(f"ok    {nombre} ({time.time() - t0:.0f} s)")
     except Exception as e:  # noqa: BLE001
-        if "credit balance is too low" in str(e):
-            # Sin saldo en la API no es una falla del proceso: el resto corre igual. Se anota como aviso
+        texto = str(e)
+        if "credit balance is too low" in texto or "invalid x-api-key" in texto or "authentication_error" in texto:
+            # Sin saldo o con la clave vencida no es una falla del proceso: el resto corre igual. Se anota como aviso
             # para que la corrida quede en verde y el rojo (con mail de GitHub) quede solo para fallas reales.
-            registro.append(f"AVISO {nombre}: sin crédito en la API de Anthropic, se saltea la IA")
+            motivo = "sin crédito" if "credit" in texto else "clave inválida o revocada"
+            registro.append(f"AVISO {nombre}: API de Anthropic {motivo}, se saltea la IA")
             return
         registro.append(f"FALLA {nombre}: {e}")
         traceback.print_exc()
