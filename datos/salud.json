@@ -1,6 +1,6 @@
 {
- "fecha": "2026-12-24",
- "hora": "23:44",
+ "fecha": "2026-12-25",
+ "hora": "23:32",
  "rueda": "2026-12-24",
  "controles": [
   {
@@ -13,8 +13,8 @@
   },
   {
    "fuente": "Riesgo país (EMBI)",
-   "dato": "2026-12-23",
-   "atraso_ruedas": 1,
+   "dato": "2026-12-25",
+   "atraso_ruedas": 0,
    "tolerancia": 3,
    "que": "argentinadatos.com",
    "ok": true
@@ -29,7 +29,7 @@
   },
   {
    "fuente": "30 más operados",
-   "dato": "2026-12-25",
+   "dato": "2026-12-26",
    "atraso_ruedas": 0,
    "tolerancia": 1,
    "que": "comparador",
